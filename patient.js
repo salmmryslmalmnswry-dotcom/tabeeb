@@ -1,0 +1,331 @@
+// TABEEB | المرحلة 5: حجز المريض + لوحة المريض (حجوزاتي، الإشعارات، حسابي).
+// قواعد الحجز (الحدود، التكرار، التزامن) تُنفَّذ كلها في قاعدة البيانات؛ الواجهة تعرض فقط.
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const hhmm = (t) => String(t || "").slice(0, 5);
+const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const addDays = (n) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return d;
+};
+const DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const SHIFT = { morning: "صباحية", evening: "مسائية", night: "ليلية", custom: "مخصصة" };
+const ASTATUS = {
+  confirmed: ["مؤكد", "ok"],
+  checked_in: ["تم تسجيل الحضور", "ok"],
+  in_consultation: ["قيد الكشف", "ok"],
+  completed: ["انتهى الكشف", "off"],
+  cancelled: ["ملغى", "off"],
+  no_show: ["لم يحضر", "warn"],
+  rescheduled: ["أُعيدت جدولته", "off"],
+};
+
+function errMsg(e) {
+  const m = String(e?.message || e || "");
+  const map = [
+    ["DUPLICATE_BOOKING", "لديك حجز مع هذا الطبيب في نفس اليوم."],
+    ["SLOT_NOT_AVAILABLE", "هذا الموعد لم يعد متاحاً، اختر موعداً آخر."],
+    ["SLOT_PASSED", "مضى وقت هذا الموعد."],
+    ["SHIFT_FULL", "اكتمل عدد حجوزات هذه النوبة."],
+    ["DAILY_LIMIT_REACHED", "اكتمل العدد اليومي للطبيب."],
+    ["DOCTOR_ON_LEAVE", "الطبيب في إجازة في هذا اليوم."],
+    ["DOCTOR_ABSENT", "الطبيب غائب في هذه النوبة."],
+    ["SHIFT_CLOSED", "تم إغلاق الحجز لهذه النوبة."],
+    ["BOOKING_PAUSED", "الحجز متوقف مؤقتاً لهذا الطبيب."],
+    ["HOSPITAL_NOT_ACTIVE", "المنشأة غير متاحة للحجز حالياً."],
+    ["DOCTOR_INACTIVE", "الطبيب غير متاح حالياً."],
+    ["DATE_IN_PAST", "لا يمكن الحجز في تاريخ سابق."],
+    ["CANCEL_WINDOW_PASSED", "انتهت المهلة المسموحة للإلغاء أو التعديل."],
+    ["INVALID_STATUS", "لا يمكن تنفيذ هذا الإجراء على هذا الحجز."],
+    ["AUTH_REQUIRED", "سجّل الدخول أولاً."],
+  ];
+  for (const [k, v] of map) if (m.includes(k)) return v;
+  if (m.includes("Failed to fetch")) return "تعذر الاتصال. تحقق من الإنترنت.";
+  return "تعذر تنفيذ العملية. حاول مرة أخرى.";
+}
+
+function toast(text, ok = true) {
+  const d = document.createElement("div");
+  d.className = "toast" + (ok ? "" : " bad");
+  d.textContent = text;
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 2800);
+}
+
+const dateLabel = (ds) => {
+  const d = new Date(ds + "T00:00:00");
+  return `${DAYS[d.getDay()]} ${ds.slice(8)}/${ds.slice(5, 7)}`;
+};
+
+// =====================================================================
+// معالج الحجز: التاريخ ثم النوبة ثم الموعد ثم التأكيد
+// =====================================================================
+export async function renderBook(ctx, doctorId, oldId) {
+  const { sb, app, stale, profile } = ctx;
+  const head = `<header class="top"><a class="brand" href="#/">TABEEB | طبيب</a>
+    <nav><a class="navlink" href="#/app">حجوزاتي</a></nav></header>`;
+  const shell = (inner) => (app.innerHTML = head + `<main class="wrap">${inner}</main>`);
+  shell(`<p class="loading">جارٍ التحميل…</p>`);
+
+  if (profile.role !== "patient") {
+    return shell(`<div class="card empty"><p>الحجز متاح لحسابات المرضى فقط.</p><a class="switch" href="#/">العودة</a></div>`);
+  }
+
+  try {
+    const { data: ds, error } = await sb
+      .from("doctors")
+      .select("id,full_name,consultation_fee,consultation_minutes,specialties(name_ar),hospitals!inner(slug,name_ar,status)")
+      .eq("id", doctorId).eq("is_active", true).eq("hospitals.status", "active").limit(1);
+    if (error) throw error;
+    const av = await sb.rpc("doctor_availability", {
+      p_doctor_id: doctorId, p_from: iso(new Date()), p_to: iso(addDays(14)),
+    });
+    if (av.error) throw av.error;
+    if (stale()) return;
+
+    const d = ds[0];
+    if (!d) return shell(`<div class="card empty"><p>الطبيب غير موجود أو غير متاح.</p><a class="switch" href="#/">العودة</a></div>`);
+
+    const days = new Map();
+    av.data.forEach((s) => {
+      if (!days.has(s.shift_date)) days.set(s.shift_date, []);
+      days.get(s.shift_date).push(s);
+    });
+    const firstOk = [...days.entries()].find(([, arr]) => arr.some((s) => s.bookable));
+    const sel = { date: firstOk ? firstOk[0] : null, shift: null, time: null, times: null };
+    let seq = 0;
+
+    shell(`
+      <section class="card">
+        <h2>${esc(d.full_name)}</h2>
+        <small class="mut">${esc(d.specialties?.name_ar || "")} · ${esc(d.hospitals.name_ar)}</small>
+        ${d.consultation_fee != null ? `<p class="info">سعر الكشف: ${Number(d.consultation_fee)} $</p>` : ""}
+      </section>
+      ${oldId ? `<div class="banner">أنت تعيد جدولة حجز قائم. سيُلغى الحجز القديم عند تأكيد الجديد.</div>` : ""}
+      <div id="steps"></div>`);
+    const box = app.querySelector("#steps");
+
+    const draw = () => {
+      if (!days.size) {
+        box.innerHTML = `<div class="card empty"><p>لا توجد مواعيد متاحة حالياً لهذا الطبيب. تواصل مع المنشأة.</p></div>`;
+        return;
+      }
+      const chips = [...days.entries()].map(([dt, arr]) => {
+        const ok = arr.some((s) => s.bookable);
+        return `<button type="button" class="chip dchip ${dt === sel.date ? "on" : ""}" data-date="${dt}" ${ok ? "" : "disabled"}>${dateLabel(dt)}<small>${ok ? "متاح" : "مكتمل"}</small></button>`;
+      }).join("");
+
+      const shifts = sel.date ? days.get(sel.date) : [];
+      const shiftsHtml = shifts.map((s) => `
+        <button type="button" class="opt ${s.shift_id === sel.shift ? "on" : ""}" data-shift="${esc(s.shift_id)}" ${s.bookable ? "" : "disabled"}>
+          <b>${SHIFT[s.shift_type]} · ${hhmm(s.start_time)} - ${hhmm(s.end_time)}</b>
+          <small>${s.bookable ? `المتبقي ${s.remaining} · المحجوز ${s.booked}` : "غير متاح للحجز"}</small>
+        </button>`).join("");
+
+      let timesHtml = "";
+      if (sel.shift) {
+        if (sel.times === null) timesHtml = `<p class="loading">جارٍ تحميل الأوقات…</p>`;
+        else if (!sel.times.length) timesHtml = `<p class="mut">لا توجد أوقات متاحة في هذه النوبة.</p>`;
+        else timesHtml = `<div class="chips">${sel.times.map((t) => `<button type="button" class="chip ${t === sel.time ? "on" : ""}" data-time="${esc(t)}">${hhmm(t)}</button>`).join("")}</div>`;
+      }
+
+      box.innerHTML = `
+        <section class="card"><h2>1. اختر اليوم</h2><div class="chips">${chips}</div></section>
+        ${sel.date ? `<section class="card"><h2>2. اختر النوبة</h2><div class="opts">${shiftsHtml}</div></section>` : ""}
+        ${sel.shift ? `<section class="card"><h2>3. اختر الموعد</h2>${timesHtml}</section>` : ""}
+        ${sel.time ? `<section class="card note"><p>موعدك: <b>${dateLabel(sel.date)} - ${hhmm(sel.time)}</b></p>
+          <p class="msg" id="bmsg" role="alert"></p>
+          <button class="btn" id="confirm" type="button">${oldId ? "تأكيد إعادة الجدولة" : "تأكيد الحجز"}</button></section>` : ""}`;
+    };
+
+    box.addEventListener("click", async (e) => {
+      const t = e.target.closest("[data-date],[data-shift],[data-time],#confirm");
+      if (!t || t.disabled) return;
+      if (t.dataset.date) {
+        Object.assign(sel, { date: t.dataset.date, shift: null, time: null, times: null });
+        return draw();
+      }
+      if (t.dataset.shift) {
+        const my = ++seq;
+        Object.assign(sel, { shift: t.dataset.shift, time: null, times: null });
+        draw();
+        const { data, error: er } = await sb.rpc("shift_free_slots", { p_shift_id: sel.shift });
+        if (my !== seq || stale()) return;
+        let times = er ? [] : data || [];
+        const shiftRow = days.get(sel.date).find((s) => s.shift_id === sel.shift);
+        if (sel.date === iso(new Date()) && shiftRow && shiftRow.end_time > shiftRow.start_time) {
+          const now = new Date().toTimeString().slice(0, 5);
+          times = times.filter((x) => hhmm(x) >= now);
+        }
+        sel.times = times;
+        return draw();
+      }
+      if (t.dataset.time) {
+        sel.time = t.dataset.time;
+        return draw();
+      }
+      if (t.id === "confirm") {
+        t.disabled = true;
+        const msg = box.querySelector("#bmsg");
+        const { data, error: er } = oldId
+          ? await sb.rpc("reschedule_appointment", { p_appointment_id: oldId, p_shift_id: sel.shift, p_time: sel.time })
+          : await sb.rpc("book_appointment", { p_shift_id: sel.shift, p_time: sel.time });
+        if (stale()) return;
+        if (er) {
+          t.disabled = false;
+          msg.textContent = errMsg(er);
+          return;
+        }
+        box.innerHTML = `<section class="card">
+          <h2>✅ تم تأكيد حجزك</h2>
+          <p class="info">رقم الحجز: <b dir="ltr">${esc(data.booking_number)}</b></p>
+          <p class="info">الطبيب: ${esc(d.full_name)}</p>
+          <p class="info">المنشأة: ${esc(d.hospitals.name_ar)}</p>
+          <p class="info">الموعد: ${dateLabel(data.date)} - ${hhmm(data.time)}</p>
+          <p class="mut">احتفظ برقم الحجز، فقد تحتاجه عند الوصول إلى المنشأة.</p>
+          <a class="btn" href="#/app">حجوزاتي</a></section>`;
+      }
+    });
+
+    draw();
+  } catch {
+    if (!stale()) shell(`<div class="card empty"><p>تعذر تحميل المواعيد. أعد المحاولة.</p></div>`);
+  }
+}
+
+// =====================================================================
+// لوحة المريض
+// =====================================================================
+export async function renderPatient(ctx, profile) {
+  const { sb, app, stale, logout, normalizePhone } = ctx;
+  let tab = "appts";
+  let seq = 0;
+  const TABS = [["appts", "حجوزاتي"], ["notes", "الإشعارات"], ["acct", "حسابي"]];
+
+  function draw() {
+    app.innerHTML = `
+    <header class="top">
+      <div><span class="brand">TABEEB | طبيب</span><small>${esc(profile.full_name || "مريض")}</small></div>
+      <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav>
+    </header>
+    <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
+    <main class="wrap" id="tabc"></main>`;
+    app.querySelector("#out").addEventListener("click", logout);
+    app.querySelectorAll(".tb").forEach((b) =>
+      b.addEventListener("click", () => {
+        tab = b.dataset.tab;
+        draw();
+      })
+    );
+    show();
+  }
+
+  async function show() {
+    const my = ++seq;
+    const ok = () => my === seq && !stale();
+    const box = app.querySelector("#tabc");
+    box.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
+    try {
+      await { appts, notes, acct }[tab](box, ok);
+    } catch {
+      if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
+    }
+  }
+
+  async function appts(box, ok) {
+    const { data, error } = await sb
+      .from("appointments")
+      .select("id,booking_number,appointment_date,appointment_time,status,doctor_id,doctors(full_name,specialties(name_ar)),hospitals(name_ar,slug)")
+      .order("appointment_date", { ascending: false })
+      .order("appointment_time", { ascending: false })
+      .limit(60);
+    if (error) throw error;
+    if (!ok()) return;
+
+    const today = iso(new Date());
+    const live = ["confirmed", "checked_in", "in_consultation"];
+    const upcoming = data.filter((a) => live.includes(a.status) && a.appointment_date >= today).reverse();
+    const past = data.filter((a) => !upcoming.includes(a));
+
+    const card = (a) => {
+      const [label, cls] = ASTATUS[a.status] || [a.status, "off"];
+      return `<div class="card">
+        <strong>${esc(a.doctors?.full_name || "طبيب")}</strong>
+        <small class="mut">${esc(a.doctors?.specialties?.name_ar || "")} · ${esc(a.hospitals?.name_ar || "")}</small>
+        <p class="info">${dateLabel(a.appointment_date)} · ${hhmm(a.appointment_time)}</p>
+        <p class="info">رقم الحجز: <b dir="ltr">${esc(a.booking_number)}</b> <span class="badge ${cls}">${label}</span></p>
+        ${a.status === "confirmed" ? `<div class="acts">
+          <a class="ghost sm" href="#/book/${esc(a.doctor_id)}/${esc(a.id)}">إعادة جدولة</a>
+          <button class="ghost sm" data-cancel="${esc(a.id)}" type="button">إلغاء الحجز</button></div>` : ""}
+      </div>`;
+    };
+
+    box.innerHTML = `
+      <h2 class="sec">القادمة</h2>
+      ${upcoming.length ? upcoming.map(card).join("") : `<div class="card empty"><p>لا توجد حجوزات قادمة.</p><a class="switch" href="#/">ابحث عن طبيب واحجز</a></div>`}
+      ${past.length ? `<h2 class="sec">السابقة</h2>${past.map(card).join("")}` : ""}`;
+
+    box.querySelectorAll("[data-cancel]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (!confirm("هل تريد إلغاء هذا الحجز؟")) return;
+        b.disabled = true;
+        const { error: er } = await sb.rpc("cancel_appointment", { p_appointment_id: b.dataset.cancel, p_reason: null });
+        if (er) {
+          b.disabled = false;
+          return toast(errMsg(er), false);
+        }
+        toast("تم إلغاء الحجز");
+        show();
+      })
+    );
+  }
+
+  async function notes(box, ok) {
+    const { data, error } = await sb
+      .from("notifications").select("id,title,body,is_read,created_at")
+      .order("created_at", { ascending: false }).limit(40);
+    if (error) throw error;
+    if (!ok()) return;
+    const unread = data.some((n) => !n.is_read);
+    box.innerHTML = `
+      ${unread ? `<button class="ghost wide" id="readall" type="button">تعليم الكل كمقروء</button>` : ""}
+      ${data.length ? data.map((n) => `<div class="card ${n.is_read ? "" : "unread"}">
+        <strong>${esc(n.title)}</strong>
+        ${n.body ? `<p class="info">${esc(n.body)}</p>` : ""}
+        <small class="mut">${esc(new Date(n.created_at).toLocaleString("ar"))}</small></div>`).join("")
+        : `<div class="card empty"><p>لا توجد إشعارات.</p></div>`}`;
+    box.querySelector("#readall")?.addEventListener("click", async () => {
+      const { error: er } = await sb.from("notifications").update({ is_read: true }).eq("is_read", false);
+      if (er) return toast("تعذر التحديث", false);
+      show();
+    });
+  }
+
+  async function acct(box) {
+    box.innerHTML = `
+      <form id="pf" class="card" novalidate>
+        <h2>حسابي</h2>
+        <label>الاسم<input name="name" value="${esc(profile.full_name)}" autocomplete="name" required></label>
+        <label>الهاتف<input name="phone" value="${esc(profile.phone)}" dir="ltr" inputmode="tel" autocomplete="tel"></label>
+        <p class="msg" id="pmsg" role="alert"></p>
+        <button class="btn" id="save" type="submit">حفظ</button>
+      </form>`;
+    const pf = box.querySelector("#pf");
+    const pmsg = box.querySelector("#pmsg");
+    pf.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const v = Object.fromEntries(new FormData(pf));
+      const name = (v.name || "").trim();
+      if (name.length < 2) return (pmsg.textContent = "اكتب اسماً صحيحاً.");
+      const phone = v.phone ? normalizePhone(v.phone) : null;
+      const { error } = await sb.from("profiles").update({ full_name: name, phone }).eq("id", profile.id);
+      if (error) return (pmsg.textContent = "تعذر الحفظ. حاول مرة أخرى.");
+      profile = { ...profile, full_name: name, phone };
+      pmsg.textContent = "";
+      toast("تم الحفظ");
+    });
+  }
+
+  draw();
+}

@@ -427,7 +427,7 @@ export async function renderDoctor(ctx, id) {
       <section class="card"><h2>مواعيد الدوام</h2>
         ${sched.length ? sched.map((s) => `<p class="info">${DAYS[s.weekday]}: ${SHIFT[s.shift_type] || ""} ${hhmm(s.start_time)} - ${hhmm(s.end_time)}</p>`).join("") : `<p class="info">لم تُحدد مواعيد الدوام بعد.</p>`}
       </section>
-      <section class="card note"><p>الحجز الإلكتروني سيتوفر قريباً. للحجز الآن تواصل مع المنشأة${h.phone ? `: <a href="tel:${esc(h.phone)}" dir="ltr">${esc(h.phone)}</a>` : ""}.</p></section>
+      <a class="btn" href="#/book/${esc(d.id)}">احجز موعداً</a>
       ${revs.length ? section("التقييمات", revs.map((r) => `<div class="card"><span>${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</span>${r.comment ? `<p>${esc(r.comment)}</p>` : ""}</div>`).join("")) : ""}`
     );
   } catch {

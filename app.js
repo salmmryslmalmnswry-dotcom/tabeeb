@@ -4,6 +4,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import { renderHome, renderSearch, renderHospital, renderDoctor } from "./public.js";
 import { renderHospitalAdmin } from "./hospital.js";
+import { renderBook, renderPatient } from "./patient.js";
 
 const app = document.getElementById("app");
 
@@ -72,6 +73,7 @@ function arError(err) {
 }
 
 let flash = "";
+let afterLogin = ""; // وجهة تُفتح بعد تسجيل الدخول (مثل صفحة الحجز)
 
 // ---------- الواجهات ----------
 function viewAuth(mode) {
@@ -221,6 +223,13 @@ async function openPanel(session, hash, stale) {
     };
     return renderHospitalAdmin({ sb, app, stale, logout }, p);
   }
+  if (p.role === "patient") {
+    const logout = async () => {
+      await sb.auth.signOut();
+      location.hash = "#/login";
+    };
+    return renderPatient({ sb, app, stale, logout, normalizePhone }, p);
+  }
   viewPanel(p);
 }
 
@@ -244,7 +253,28 @@ async function route() {
       }
       return viewAuth(seg);
     }
+    if (afterLogin && seg !== "app") {
+      const target = afterLogin;
+      afterLogin = "";
+      location.hash = "#/" + target;
+      return;
+    }
     return openPanel(session, hash, stale);
+  }
+  if (seg === "book" && arg) {
+    if (!session) {
+      afterLogin = hash;
+      location.hash = "#/login";
+      return;
+    }
+    const p = await loadProfile(session.user.id);
+    if (stale()) return;
+    if (!p || !p.is_active) {
+      flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم.";
+      await sb.auth.signOut();
+      return;
+    }
+    return renderBook({ sb, app, stale, profile: p }, arg, hash.split("/")[2]);
   }
   if (seg === "hospitals" && arg) return renderHospital(ctx, decodeURIComponent(arg));
   if (seg === "doctors" && arg) return renderDoctor(ctx, arg);
