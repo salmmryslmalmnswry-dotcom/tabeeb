@@ -2,6 +2,7 @@
 // الحماية الحقيقية في قاعدة البيانات (RLS). هذا الملف يتحكم في العرض فقط.
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+import { renderHome, renderSearch, renderHospital, renderDoctor } from "./public.js";
 
 const app = document.getElementById("app");
 
@@ -92,6 +93,7 @@ function viewAuth(mode) {
       <p id="msg" class="msg" role="alert">${esc(msg)}</p>
       <button class="btn" id="go" type="submit">${reg ? "إنشاء الحساب" : "دخول"}</button>
       <a class="switch" href="#/${reg ? "login" : "register"}">${reg ? "لدي حساب، تسجيل الدخول" : "مريض جديد؟ أنشئ حساباً"}</a>
+      <a class="switch" href="#/">تصفح الدليل دون حساب</a>
     </form>
   </main>`;
 
@@ -143,7 +145,7 @@ function viewPanel(p) {
   <header class="top">
     <div><span class="brand">TABEEB | طبيب</span>
       <small>${esc(p.full_name || "مستخدم")} · ${esc(ROLE_LABEL[p.role])}</small></div>
-    <button class="ghost" id="out" type="button">خروج</button>
+    <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav>
   </header>
   <main class="wrap">
     <section class="card">
@@ -196,26 +198,50 @@ async function loadProfile(uid) {
   return null;
 }
 
-async function route() {
-  const hash = location.hash.replace(/^#\//, "");
-  const {
-    data: { session },
-  } = await sb.auth.getSession();
+let routeToken = 0;
 
-  if (!session) return viewAuth(hash === "register" ? "register" : "login");
-
+async function openPanel(session, hash, stale) {
   const p = await loadProfile(session.user.id);
+  if (stale()) return;
   if (!p || !p.is_active) {
     flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم.";
     await sb.auth.signOut();
     return;
   }
-  const mine = ROLE_ROUTE[p.role];
+  const mine = "app/" + ROLE_ROUTE[p.role];
   if (hash !== mine) {
     location.hash = "#/" + mine; // يعيد استدعاء route بعد hashchange
     return;
   }
   viewPanel(p);
+}
+
+async function route() {
+  const t = ++routeToken;
+  const stale = () => t !== routeToken;
+  const hash = location.hash.replace(/^#\/?/, "");
+  const {
+    data: { session },
+  } = await sb.auth.getSession();
+  if (stale()) return;
+
+  const [seg, arg] = hash.split("/");
+  const ctx = { sb, app, session, stale };
+
+  if (seg === "login" || seg === "register" || seg === "app") {
+    if (!session) {
+      if (seg === "app") {
+        location.hash = "#/login";
+        return;
+      }
+      return viewAuth(seg);
+    }
+    return openPanel(session, hash, stale);
+  }
+  if (seg === "hospitals" && arg) return renderHospital(ctx, decodeURIComponent(arg));
+  if (seg === "doctors" && arg) return renderDoctor(ctx, arg);
+  if (seg === "search") return renderSearch(ctx);
+  return renderHome(ctx);
 }
 
 window.addEventListener("hashchange", route);
