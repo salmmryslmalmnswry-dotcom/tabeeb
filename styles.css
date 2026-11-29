@@ -174,3 +174,24 @@ a.btn { display: block; text-align: center; text-decoration: none; margin-top: 1
 .opt:disabled { opacity: .5; cursor: not-allowed; }
 .card.unread { border-inline-start: 4px solid var(--teal); }
 a.ghost { text-decoration: none; display: inline-block; }
+
+/* ===== المرحلة 6: QR والطوابير ===== */
+.qrimg { display: block; margin: 10px auto; width: 240px; max-width: 100%; border: 6px solid #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+.qrbox { text-align: center; }
+.qs { background: var(--sky); border-radius: 12px; padding: 10px 14px; margin-top: 8px; }
+.queue { margin: 0; line-height: 1.9; }
+.big { font-size: 1.5rem; font-weight: 700; color: var(--navy); }
+.cam { width: 100%; border-radius: 12px; margin-bottom: 10px; background: #000; max-height: 320px; object-fit: cover; }
+.tabbar.sub { position: static; padding: 0 0 10px; background: transparent; border: 0; }
+.goodc { border: 2px solid var(--ok); text-align: center; }
+.badc { border: 2px solid var(--danger); }
+.qrow { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid #eef3f8; }
+.tk { flex: none; width: 44px; height: 44px; border-radius: 12px; background: var(--navy); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.2rem; }
+.curbox { background: var(--sky); border-radius: 12px; padding: 8px 12px; margin-bottom: 8px; }
+.disp { min-height: 100vh; background: #061a33; color: #fff; padding: 20px; }
+.disp h1 { color: #fff; text-align: center; margin-bottom: 8px; }
+.dblock { background: #0b3d7a; border-radius: 20px; padding: 20px; margin: 16px 0; text-align: center; }
+.dname { font-size: 1.4rem; opacity: .9; }
+.dlabel { opacity: .7; margin-top: 8px; }
+.dnow { font-size: 5rem; font-weight: 700; color: #00e0f0; line-height: 1.1; }
+.dnext { font-size: 1.5rem; margin-top: 6px; }

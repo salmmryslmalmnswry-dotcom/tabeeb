@@ -45,6 +45,30 @@ function errMsg(e) {
   return "تعذر تنفيذ العملية. حاول مرة أخرى.";
 }
 
+// رسم رمز QR (المحتوى: TABEEB: + رمز عشوائي لا يحمل أي بيانات شخصية)
+async function drawQr(el, token) {
+  if (!el) return;
+  try {
+    const m = await import("https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm");
+    const lib = m.default || m;
+    const url = await lib.toDataURL("TABEEB:" + token, { margin: 1, width: 280, errorCorrectionLevel: "M" });
+    el.innerHTML = `<img class="qrimg" src="${url}" alt="رمز QR للحجز">
+      <p class="mut">اعرض هذا الرمز لموظف الاستقبال عند الوصول. لا تشاركه مع أحد.</p>`;
+  } catch {
+    el.innerHTML = `<p class="mut">تعذر تحميل مكتبة الرمز. استخدم رقم الحجز عند الاستقبال.</p>`;
+  }
+}
+
+const CLOSE = {
+  next: "أنت التالي",
+  near: "قريب",
+  waiting: "في الانتظار",
+  in_consultation: "قيد الكشف الآن",
+  done: "انتهى الكشف",
+  skipped: "تم تخطي دورك، راجع الاستقبال",
+  no_show: "لم يحضر",
+};
+
 function toast(text, ok = true) {
   const d = document.createElement("div");
   d.className = "toast" + (ok ? "" : " bad");
@@ -183,8 +207,10 @@ export async function renderBook(ctx, doctorId, oldId) {
           <p class="info">الطبيب: ${esc(d.full_name)}</p>
           <p class="info">المنشأة: ${esc(d.hospitals.name_ar)}</p>
           <p class="info">الموعد: ${dateLabel(data.date)} - ${hhmm(data.time)}</p>
-          <p class="mut">احتفظ برقم الحجز، فقد تحتاجه عند الوصول إلى المنشأة.</p>
+          <div class="qrbox" id="bqr"></div>
+          <p class="mut">احتفظ برقم الحجز ورمز QR، وتجده دائماً في حجوزاتي.</p>
           <a class="btn" href="#/app">حجوزاتي</a></section>`;
+        drawQr(box.querySelector("#bqr"), data.qr_token);
       }
     });
 
@@ -201,6 +227,7 @@ export async function renderPatient(ctx, profile) {
   const { sb, app, stale, logout, normalizePhone } = ctx;
   let tab = "appts";
   let seq = 0;
+  let pollTimer = null;
   const TABS = [["appts", "حجوزاتي"], ["notes", "الإشعارات"], ["acct", "حسابي"]];
 
   function draw() {
@@ -222,6 +249,7 @@ export async function renderPatient(ctx, profile) {
   }
 
   async function show() {
+    clearInterval(pollTimer);
     const my = ++seq;
     const ok = () => my === seq && !stale();
     const box = app.querySelector("#tabc");
@@ -255,7 +283,10 @@ export async function renderPatient(ctx, profile) {
         <small class="mut">${esc(a.doctors?.specialties?.name_ar || "")} · ${esc(a.hospitals?.name_ar || "")}</small>
         <p class="info">${dateLabel(a.appointment_date)} · ${hhmm(a.appointment_time)}</p>
         <p class="info">رقم الحجز: <b dir="ltr">${esc(a.booking_number)}</b> <span class="badge ${cls}">${label}</span></p>
+        ${["checked_in", "in_consultation"].includes(a.status) ? `<div class="qs" data-qs="${esc(a.id)}"></div>` : ""}
+        <div class="qrbox" data-qrbox="${esc(a.id)}"></div>
         ${a.status === "confirmed" ? `<div class="acts">
+          <button class="ghost sm" data-qr="${esc(a.id)}" type="button">عرض رمز QR</button>
           <a class="ghost sm" href="#/book/${esc(a.doctor_id)}/${esc(a.id)}">إعادة جدولة</a>
           <button class="ghost sm" data-cancel="${esc(a.id)}" type="button">إلغاء الحجز</button></div>` : ""}
       </div>`;
@@ -265,6 +296,32 @@ export async function renderPatient(ctx, profile) {
       <h2 class="sec">القادمة</h2>
       ${upcoming.length ? upcoming.map(card).join("") : `<div class="card empty"><p>لا توجد حجوزات قادمة.</p><a class="switch" href="#/">ابحث عن طبيب واحجز</a></div>`}
       ${past.length ? `<h2 class="sec">السابقة</h2>${past.map(card).join("")}` : ""}`;
+
+    box.querySelectorAll("[data-qr]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        const { data: tok, error: er } = await sb.rpc("regenerate_qr_token", { p_appointment_id: b.dataset.qr });
+        b.disabled = false;
+        if (er) return toast(errMsg(er), false);
+        drawQr(box.querySelector(`[data-qrbox="${b.dataset.qr}"]`), tok);
+      })
+    );
+
+    const pollQs = async () => {
+      for (const el of box.querySelectorAll("[data-qs]")) {
+        const { data: s } = await sb.rpc("my_queue_status", { p_appointment_id: el.dataset.qs });
+        if (!s || !el.isConnected) continue;
+        el.innerHTML = `<p class="queue"><span class="big">رقم دورك: ${esc(s.ticket_number)}</span><br>
+          ${s.status === "waiting" ? `أمامك: ${esc(s.ahead)} مرضى<br>` : ""}حالة دورك: ${esc(CLOSE[s.closeness] || "")}</p>`;
+      }
+    };
+    if (box.querySelector("[data-qs]")) {
+      pollQs();
+      pollTimer = setInterval(() => {
+        if (!box.isConnected) return clearInterval(pollTimer);
+        pollQs();
+      }, 15000);
+    }
 
     box.querySelectorAll("[data-cancel]").forEach((b) =>
       b.addEventListener("click", async () => {

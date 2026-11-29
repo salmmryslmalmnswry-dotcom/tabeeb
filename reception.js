@@ -1,0 +1,410 @@
+// TABEEB | المرحلة 6: الاستقبال (مسح QR، تسجيل الحضور، الطابور) + شاشة الانتظار.
+// كل العمليات تمر عبر دوال قاعدة البيانات (check_in, set_queue_status, ...) التي تتحقق من الصلاحيات.
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const hhmm = (t) => String(t || "").slice(0, 5);
+const PATIENT_FK = "profiles!appointments_patient_id_fkey(full_name)";
+const LIVE = { on_duty: "مناوب الآن", off_duty: "خارج الدوام", unavailable: "غير متاح" };
+
+function errMsg(e) {
+  const m = String(e?.message || e || "");
+  const map = [
+    ["APPOINTMENT_NOT_FOUND", "لم يُعثر على حجز بهذا الرمز أو الرقم."],
+    ["OUTSIDE_APPOINTMENT_WINDOW", "هذا الحجز ليس في موعده (اليوم المحدد فقط)."],
+    ["INVALID_STATUS", "حالة هذا الحجز لا تسمح بتسجيل الحضور (ملغى أو منتهٍ)."],
+    ["FEATURE_NOT_IN_PLAN", "باقة المنشأة لا تتضمن الحضور والطوابير."],
+    ["FORBIDDEN", "ليست لديك صلاحية على هذا الحجز (قد يكون لمنشأة أخرى)."],
+    ["DOCTOR_BUSY", "الطبيب لديه مريض قيد الكشف، أنهِ كشفه أولاً."],
+    ["NOTE_REQUIRED", "اكتب السبب."],
+    ["TOKEN_OR_NUMBER_REQUIRED", "أدخل رقم الحجز."],
+  ];
+  for (const [k, v] of map) if (m.includes(k)) return v;
+  if (m.includes("Failed to fetch")) return "تعذر الاتصال. تحقق من الإنترنت.";
+  return "تعذر تنفيذ العملية. حاول مرة أخرى.";
+}
+
+function toast(text, ok = true) {
+  const d = document.createElement("div");
+  d.className = "toast" + (ok ? "" : " bad");
+  d.textContent = text;
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 2800);
+}
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+// مسح QR بالكاميرا: BarcodeDetector إن توفر (أندرويد Chrome)، وإلا مكتبة html5-qrcode
+async function startScan(container, onText) {
+  if ("BarcodeDetector" in window) {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    const video = document.createElement("video");
+    video.className = "cam";
+    video.setAttribute("playsinline", "");
+    video.muted = true;
+    video.srcObject = stream;
+    container.appendChild(video);
+    await video.play();
+    const det = new window.BarcodeDetector({ formats: ["qr_code"] });
+    let on = true;
+    (async () => {
+      while (on && video.isConnected) {
+        try {
+          const codes = await det.detect(video);
+          if (codes.length) {
+            on = false;
+            onText(codes[0].rawValue);
+            break;
+          }
+        } catch {
+          /* تجاهل أخطاء الإطار الواحد */
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    })();
+    return () => {
+      on = false;
+      stream.getTracks().forEach((t) => t.stop());
+      video.remove();
+    };
+  }
+  await loadScript("https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js");
+  const div = document.createElement("div");
+  div.id = "qr-reader-" + Date.now();
+  container.appendChild(div);
+  const scanner = new window.Html5Qrcode(div.id);
+  await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: 240 }, (t) => onText(t), () => {});
+  return async () => {
+    try {
+      await scanner.stop();
+    } catch {
+      /* متوقف مسبقاً */
+    }
+    div.remove();
+  };
+}
+
+// =====================================================================
+// وحدة الاستقبال (تُستخدم في لوحة الموظف وفي تبويب مدير المنشأة)
+// =====================================================================
+export function mountReception(ctx, box, h) {
+  const { sb } = ctx;
+  let sub = "checkin";
+  let stopScan = null;
+  let busy = false;
+  const SUBS = [["checkin", "تسجيل الحضور"], ["queue", "الطابور"], ["late", "المتأخرون"], ["docs", "الأطباء"]];
+
+  async function now() {
+    const { data, error } = await sb.rpc("app_now");
+    const s = !error && data ? String(data) : "";
+    if (s.length >= 16) return { today: s.slice(0, 10), time: s.slice(11, 16) };
+    const d = new Date();
+    return {
+      today: new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+      time: d.toTimeString().slice(0, 5),
+    };
+  }
+
+  function frame() {
+    box.innerHTML = `<div class="tabbar sub">${SUBS.map(([k, l]) => `<button type="button" class="tb ${k === sub ? "on" : ""}" data-sub="${k}">${l}</button>`).join("")}</div><div id="rc"></div>`;
+    box.querySelectorAll("[data-sub]").forEach((b) =>
+      b.addEventListener("click", () => {
+        if (stopScan) {
+          stopScan();
+          stopScan = null;
+        }
+        sub = b.dataset.sub;
+        frame();
+      })
+    );
+    load(false);
+  }
+
+  async function load(silent) {
+    const rc = box.querySelector("#rc");
+    if (!rc) return;
+    const mine = sub;
+    if (!silent && mine !== "checkin") rc.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
+    try {
+      if (mine === "checkin") viewCheckin(rc);
+      else if (mine === "queue") await viewQueue(rc, mine);
+      else if (mine === "late") await viewLate(rc, mine);
+      else await viewDocs(rc, mine);
+    } catch {
+      if (!silent && rc.isConnected) rc.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
+    }
+  }
+
+  // ---------------- تسجيل الحضور ----------------
+  async function doCheckin(args, res) {
+    if (busy) return;
+    busy = true;
+    res.innerHTML = `<p class="loading">جارٍ التحقق…</p>`;
+    const { data, error } = await sb.rpc("check_in", {
+      p_token: args.token ?? null,
+      p_booking_number: args.booking ?? null,
+      p_client_op_id: crypto.randomUUID(),
+      p_checked_in_at: null,
+    });
+    busy = false;
+    if (error) {
+      res.innerHTML = `<div class="card badc"><h2>تعذر التسجيل</h2><p>${esc(errMsg(error))}</p></div>`;
+      return false;
+    }
+    const { data: a } = await sb
+      .from("appointments")
+      .select(`appointment_time,doctors(full_name),${PATIENT_FK}`)
+      .eq("id", data.appointment_id).single();
+    res.innerHTML = `<div class="card goodc">
+      <h2>${data.already_checked_in ? "سُجّل حضوره سابقاً" : "✅ تم تسجيل الحضور"}</h2>
+      <p class="big">رقم الدور: ${esc(data.ticket_number)}</p>
+      <p>${esc(a?.profiles?.full_name || "")}</p>
+      <p class="mut">${esc(a?.doctors?.full_name || "")} · ${hhmm(a?.appointment_time)} · <span dir="ltr">${esc(data.booking_number)}</span></p>
+      ${data.already_checked_in ? "" : `<p class="mut">المنتظرون أمامه: ${esc(data.ahead)}</p>`}</div>`;
+    return true;
+  }
+
+  function viewCheckin(rc) {
+    rc.innerHTML = `
+      <section class="card"><h2>مسح رمز QR</h2>
+        <div id="cam"></div>
+        <button class="btn" id="scan" type="button">فتح الكاميرا</button></section>
+      <section class="card"><h2>تسجيل يدوي</h2>
+        <form id="mf" novalidate>
+          <label>رقم الحجز<input name="bn" dir="ltr" placeholder="TB-100001" autocapitalize="characters" autocomplete="off"></label>
+          <button class="btn" type="submit">تسجيل الحضور</button></form></section>
+      <div id="cres"></div>`;
+    const res = rc.querySelector("#cres");
+    const cam = rc.querySelector("#cam");
+    const scanBtn = rc.querySelector("#scan");
+
+    const stop = async () => {
+      if (stopScan) {
+        await stopScan();
+        stopScan = null;
+      }
+      scanBtn.textContent = "فتح الكاميرا";
+    };
+
+    scanBtn.addEventListener("click", async () => {
+      if (stopScan) return stop();
+      scanBtn.disabled = true;
+      try {
+        stopScan = await startScan(cam, async (text) => {
+          await stop();
+          const m = /^TABEEB:([0-9a-f]{48})$/i.exec(String(text).trim());
+          if (!m) {
+            res.innerHTML = `<div class="card badc"><h2>رمز غير صالح</h2><p>هذا ليس رمز حجز من TABEEB.</p></div>`;
+            return;
+          }
+          navigator.vibrate?.(80);
+          await doCheckin({ token: m[1].toLowerCase() }, res);
+        });
+        scanBtn.textContent = "إيقاف الكاميرا";
+      } catch {
+        toast("تعذر فتح الكاميرا. اسمح بالوصول للكاميرا أو استخدم التسجيل اليدوي.", false);
+      }
+      scanBtn.disabled = false;
+    });
+
+    rc.querySelector("#mf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const bn = String(new FormData(e.target).get("bn") || "").trim();
+      if (!bn) return toast("أدخل رقم الحجز.", false);
+      await doCheckin({ booking: bn }, res);
+    });
+  }
+
+  // ---------------- الطابور ----------------
+  async function viewQueue(rc, mine) {
+    const { today } = await now();
+    const { data, error } = await sb
+      .from("queue_entries")
+      .select(`id,ticket_number,status,note,postponed_count,doctor_id,doctors(full_name),appointments(booking_number,appointment_time,${PATIENT_FK})`)
+      .eq("hospital_id", h.id).eq("queue_date", today).order("ticket_number");
+    if (error) throw error;
+    if (!rc.isConnected || sub !== mine) return;
+
+    const groups = new Map();
+    data.forEach((x) => {
+      if (!groups.has(x.doctor_id)) groups.set(x.doctor_id, { name: x.doctors?.full_name || "طبيب", items: [] });
+      groups.get(x.doctor_id).items.push(x);
+    });
+
+    const row = (x, acts) => `<div class="qrow">
+      <span class="tk">${x.ticket_number}</span>
+      <div class="grow"><strong>${esc(x.appointments?.profiles?.full_name || "مريض")}</strong>
+        <small class="mut">${hhmm(x.appointments?.appointment_time)} · <span dir="ltr">${esc(x.appointments?.booking_number)}</span>${x.note ? " · " + esc(x.note) : ""}${x.postponed_count ? " · مؤجل" : ""}</small>
+        <div class="acts">${acts.map(([a, l]) => `<button class="ghost sm" type="button" data-q="${esc(x.id)}" data-act="${a}">${l}</button>`).join("")}</div></div></div>`;
+
+    const block = (g) => {
+      const cur = g.items.find((x) => x.status === "in_consultation");
+      const waiting = g.items.filter((x) => x.status === "waiting");
+      const skipped = g.items.filter((x) => x.status === "skipped");
+      const done = g.items.filter((x) => x.status === "done").length;
+      return `<section class="card"><h2>${esc(g.name)}</h2>
+        <p class="mut">ينتظر: ${waiting.length} · انتهى: ${done}</p>
+        ${cur ? `<div class="curbox"><b>قيد الكشف</b>${row(cur, [["done", "إنهاء الكشف"], ["noshow", "لم يحضر"]])}</div>` : `<p class="mut">لا يوجد مريض قيد الكشف.</p>`}
+        ${waiting.length ? `<h3 class="sub">المنتظرون</h3>${waiting.map((x) => row(x, [["call", "استدعاء"], ["postpone", "تأجيل"], ["skip", "تخطي"]])).join("")}` : ""}
+        ${skipped.length ? `<h3 class="sub">تم تخطيهم</h3>${skipped.map((x) => row(x, [["requeue", "إعادة للانتظار"]])).join("")}` : ""}</section>`;
+    };
+
+    rc.innerHTML = `<p class="info"><a href="#/display/${esc(h.slug)}" target="_blank" rel="noopener">فتح شاشة الانتظار (لعرضها على شاشة المنشأة)</a></p>
+      ${groups.size ? [...groups.values()].map(block).join("") : `<div class="card empty"><p>لا يوجد مرضى في الطابور اليوم بعد.</p></div>`}`;
+
+    rc.onclick = async (e) => {
+      const b = e.target.closest("[data-q]");
+      if (!b) return;
+      const act = b.dataset.act;
+      const args = { p_queue_id: b.dataset.q };
+      if (act === "call") args.p_status = "in_consultation";
+      else if (act === "done") args.p_status = "done";
+      else if (act === "noshow") args.p_status = "no_show";
+      else if (act === "requeue") args.p_status = "waiting";
+      else {
+        const note = prompt(act === "skip" ? "سبب تخطي الدور؟" : "سبب تأجيل الدور؟");
+        if (!note || !note.trim()) return;
+        args.p_note = note.trim();
+        if (act === "skip") args.p_status = "skipped";
+        else {
+          args.p_status = "waiting";
+          args.p_postpone = true;
+        }
+      }
+      b.disabled = true;
+      const { error: er } = await sb.rpc("set_queue_status", args);
+      if (er) {
+        b.disabled = false;
+        return toast(errMsg(er), false);
+      }
+      toast("تم");
+      load(true);
+    };
+  }
+
+  // ---------------- المتأخرون ----------------
+  async function viewLate(rc, mine) {
+    const { today, time } = await now();
+    const { data, error } = await sb
+      .from("appointments")
+      .select(`id,booking_number,appointment_time,doctors(full_name),${PATIENT_FK}`)
+      .eq("hospital_id", h.id).eq("appointment_date", today).eq("status", "confirmed")
+      .lt("appointment_time", time).order("appointment_time");
+    if (error) throw error;
+    if (!rc.isConnected || sub !== mine) return;
+    rc.innerHTML = data.length
+      ? data.map((a) => `<div class="card"><strong>${esc(a.profiles?.full_name || "مريض")}</strong>
+          <small class="mut">${esc(a.doctors?.full_name || "")} · موعده ${hhmm(a.appointment_time)} · <span dir="ltr">${esc(a.booking_number)}</span></small>
+          <div class="acts"><button class="ghost sm" data-in="${esc(a.booking_number)}" type="button">تسجيل حضوره</button>
+          <button class="ghost sm" data-ns="${esc(a.id)}" type="button">لم يحضر</button></div></div>`).join("")
+      : `<div class="card empty"><p>لا توجد مواعيد متأخرة.</p></div>`;
+    rc.onclick = async (e) => {
+      const b = e.target.closest("[data-in],[data-ns]");
+      if (!b) return;
+      b.disabled = true;
+      const { error: er } = b.dataset.in
+        ? await sb.rpc("check_in", { p_token: null, p_booking_number: b.dataset.in, p_client_op_id: crypto.randomUUID(), p_checked_in_at: null })
+        : await sb.rpc("mark_no_show", { p_appointment_id: b.dataset.ns });
+      if (er) {
+        b.disabled = false;
+        return toast(errMsg(er), false);
+      }
+      toast("تم");
+      load(true);
+    };
+  }
+
+  // ---------------- الأطباء ----------------
+  async function viewDocs(rc, mine) {
+    const { data, error } = await sb
+      .from("doctors").select("id,full_name,live_status,specialties(name_ar)")
+      .eq("hospital_id", h.id).eq("is_active", true).order("full_name");
+    if (error) throw error;
+    if (!rc.isConnected || sub !== mine) return;
+    rc.innerHTML = data.length
+      ? data.map((d) => `<div class="card"><strong>${esc(d.full_name)}</strong>
+          <small class="mut">${esc(d.specialties?.name_ar || "")}</small>
+          <label>الحالة الفعلية الآن<select data-live="${esc(d.id)}">${Object.entries(LIVE).map(([k, l]) => `<option value="${k}" ${k === d.live_status ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>`).join("")
+      : `<div class="card empty"><p>لا يوجد أطباء.</p></div>`;
+    rc.querySelectorAll("[data-live]").forEach((s) =>
+      s.addEventListener("change", async () => {
+        const { error: er } = await sb.rpc("set_doctor_live_status", { p_doctor_id: s.dataset.live, p_status: s.value });
+        er ? toast(errMsg(er), false) : toast("تم تحديث الحالة");
+      })
+    );
+  }
+
+  // تحديث تلقائي للطابور والمتأخرين كل 10 ثوانٍ، ويتوقف عند إزالة الواجهة
+  const timer = setInterval(() => {
+    if (!box.isConnected) return clearInterval(timer);
+    if (sub === "queue" || sub === "late") load(true);
+  }, 10000);
+
+  frame();
+}
+
+// =====================================================================
+// لوحة موظف الاستقبال
+// =====================================================================
+export async function renderReceptionPanel(ctx, profile) {
+  const { sb, app, stale, logout } = ctx;
+  app.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
+  const { data: st } = await sb
+    .from("hospital_staff").select("hospital_id")
+    .eq("user_id", profile.id).eq("is_active", true).limit(1);
+  if (stale()) return;
+  const head = (name) => `<header class="top"><div><span class="brand">${esc(name || "TABEEB | طبيب")}</span>
+    <small>موظف استقبال · ${esc(profile.full_name)}</small></div><button class="ghost" id="out" type="button">خروج</button></header>`;
+  const out = () => app.querySelector("#out")?.addEventListener("click", logout);
+
+  if (!st || !st.length) {
+    app.innerHTML = head() + `<main class="wrap"><div class="card empty"><p>حسابك غير مرتبط بمنشأة بعد. تواصل مع مدير المنشأة.</p></div></main>`;
+    return out();
+  }
+  const { data: h } = await sb.from("hospitals").select("id,slug,name_ar,status").eq("id", st[0].hospital_id).single();
+  if (stale()) return;
+  if (!h) {
+    app.innerHTML = head() + `<main class="wrap"><div class="card empty"><p>تعذر تحميل بيانات المنشأة.</p></div></main>`;
+    return out();
+  }
+  app.innerHTML = head(h.name_ar) + `<main class="wrap" id="rbox"></main>`;
+  out();
+  mountReception({ sb }, app.querySelector("#rbox"), h);
+}
+
+// =====================================================================
+// شاشة الانتظار العامة: أرقام الأدوار فقط، بلا أسماء مرضى
+// =====================================================================
+export async function renderDisplay(ctx, slug) {
+  const { sb, app, stale } = ctx;
+  app.innerHTML = `<div class="disp"><p class="loading">جارٍ التحميل…</p></div>`;
+  const { data: hs } = await sb.from("hospitals").select("name_ar").eq("slug", slug).eq("status", "active").limit(1);
+  if (stale()) return;
+  if (!hs || !hs.length) {
+    app.innerHTML = `<div class="disp"><h1>المنشأة غير موجودة</h1></div>`;
+    return;
+  }
+  app.innerHTML = `<div class="disp"><h1>${esc(hs[0].name_ar)}</h1><div id="dbody"></div></div>`;
+  const body = app.querySelector("#dbody");
+
+  const tick = async () => {
+    if (!body.isConnected) return clearInterval(timer);
+    const { data, error } = await sb.rpc("display_queue", { p_hospital_slug: slug });
+    if (error || !body.isConnected) return;
+    body.innerHTML = data.length
+      ? data.map((d) => `<div class="dblock"><div class="dname">${esc(d.doctor_name)}</div>
+          <div class="dlabel">يُنادى الآن</div>
+          <div class="dnow">${d.current_ticket ?? "—"}</div>
+          <div class="dnext">${d.waiting_tickets.length ? "التالي: " + d.waiting_tickets.map(esc).join(" · ") : "لا يوجد منتظرون"}</div></div>`).join("")
+      : `<p class="dnext" style="text-align:center">لا يوجد مرضى في الانتظار حالياً</p>`;
+  };
+  const timer = setInterval(tick, 5000);
+  tick();
+}

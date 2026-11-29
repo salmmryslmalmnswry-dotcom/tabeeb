@@ -5,6 +5,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import { renderHome, renderSearch, renderHospital, renderDoctor } from "./public.js";
 import { renderHospitalAdmin } from "./hospital.js";
 import { renderBook, renderPatient } from "./patient.js";
+import { renderReceptionPanel, renderDisplay } from "./reception.js";
 
 const app = document.getElementById("app");
 
@@ -223,6 +224,13 @@ async function openPanel(session, hash, stale) {
     };
     return renderHospitalAdmin({ sb, app, stale, logout }, p);
   }
+  if (p.role === "receptionist") {
+    const logout = async () => {
+      await sb.auth.signOut();
+      location.hash = "#/login";
+    };
+    return renderReceptionPanel({ sb, app, stale, logout }, p);
+  }
   if (p.role === "patient") {
     const logout = async () => {
       await sb.auth.signOut();
@@ -276,6 +284,7 @@ async function route() {
     }
     return renderBook({ sb, app, stale, profile: p }, arg, hash.split("/")[2]);
   }
+  if (seg === "display" && arg) return renderDisplay(ctx, decodeURIComponent(arg));
   if (seg === "hospitals" && arg) return renderHospital(ctx, decodeURIComponent(arg));
   if (seg === "doctors" && arg) return renderDoctor(ctx, arg);
   if (seg === "search") return renderSearch(ctx);

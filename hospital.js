@@ -1,5 +1,7 @@
 // TABEEB | المرحلة 4: لوحة مدير المستشفى (الأطباء، النوبات، الإعدادات، الاشتراك).
 // الصلاحيات الفعلية تُفرض في قاعدة البيانات (RLS + الدوال)؛ هذا الملف للعرض والتحكم فقط.
+import { mountReception } from "./reception.js";
+
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const hhmm = (t) => String(t || "").slice(0, 5);
@@ -19,6 +21,7 @@ const TABS = [
   ["home", "الرئيسية"],
   ["doctors", "الأطباء"],
   ["shifts", "النوبات"],
+  ["reception", "الاستقبال"],
   ["settings", "الإعدادات"],
   ["sub", "الاشتراك"],
 ];
@@ -108,7 +111,7 @@ export async function renderHospitalAdmin(ctx, profile) {
     const box = app.querySelector("#tabc");
     box.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
     try {
-      await { home, doctors, shifts, settings, sub }[tab](box, ok);
+      await { home, doctors, shifts, reception, settings, sub }[tab](box, ok);
     } catch (e) {
       if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
     }
@@ -367,6 +370,12 @@ export async function renderHospitalAdmin(ctx, profile) {
         run(sb.rpc("mark_doctor_absent", { p_shift_id: b.dataset.absent, p_substitute_id: sel.value || null }), "تم تسجيل الغياب");
       }
     }));
+  }
+
+  // ------------------------------------------------------------------ الاستقبال والطوابير
+  async function reception(box) {
+    box.innerHTML = "";
+    mountReception({ sb }, box, h);
   }
 
   // ------------------------------------------------------------------ الإعدادات
