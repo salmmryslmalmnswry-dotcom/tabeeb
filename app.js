@@ -1,0 +1,225 @@
+// TABEEB | المرحلة 2: تسجيل الدخول والأدوار وحماية المسارات.
+// الحماية الحقيقية في قاعدة البيانات (RLS). هذا الملف يتحكم في العرض فقط.
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+
+const app = document.getElementById("app");
+
+const ROLE_ROUTE = {
+  patient: "patient",
+  super_admin: "owner",
+  hospital_admin: "hospital",
+  doctor: "doctor",
+  receptionist: "reception",
+};
+const ROLE_LABEL = {
+  patient: "مريض",
+  super_admin: "مالك المنصة",
+  hospital_admin: "مدير مستشفى",
+  doctor: "طبيب",
+  receptionist: "موظف استقبال",
+};
+const NEXT = {
+  patient: ["البحث عن الأطباء والمستشفيات (المرحلة 3)", "حجز المواعيد (المرحلة 5)", "رمز QR ومتابعة الدور (المرحلة 6)"],
+  hospital_admin: ["إدارة الأطباء والتخصصات والنوبات (المرحلة 4)", "الحجوزات والطوابير (المرحلة 5 و6)", "الإعلانات والتقارير (المرحلة 9)"],
+  doctor: ["جدول الدوام وقائمة الانتظار (المرحلة 7)"],
+  receptionist: ["مسح QR وتسجيل الحضور (المرحلة 6 و7)"],
+  super_admin: ["إدارة المستشفيات والاشتراكات (المرحلة 8)", "الإعلانات والتقييمات (المرحلة 9)"],
+};
+
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ---------- التحقق من الإعدادات ----------
+if (!SUPABASE_URL.startsWith("https://") || SUPABASE_URL.includes("PUT_YOUR")) {
+  app.innerHTML = `<div class="setup card"><h1>إعداد ناقص</h1>
+    <p>افتح الملف <b dir="ltr">config.js</b> وضع رابط مشروع Supabase في <b dir="ltr">SUPABASE_URL</b>.</p></div>`;
+  throw new Error("SUPABASE_URL not configured");
+}
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// ---------- أدوات ----------
+function normalizePhone(raw) {
+  let d = String(raw || "")
+    .replace(/[٠-٩]/g, (c) => "٠١٢٣٤٥٦٧٨٩".indexOf(c))
+    .replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.length === 9 && d.startsWith("7")) d = "967" + d; // أرقام اليمن
+  else if (d.length === 10 && d.startsWith("07")) d = "967" + d.slice(1);
+  return d;
+}
+const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+
+// الدخول بالهاتف: نحوّل الرقم إلى بريد داخلي ثابت (لا يُرسل إليه شيء)
+function identifierToEmail(id) {
+  const v = id.trim();
+  if (v.includes("@")) return isEmail(v) ? v.toLowerCase() : null;
+  const d = normalizePhone(v);
+  return d.length >= 10 && d.length <= 15 ? `${d}@phone.tabeeb.app` : null;
+}
+
+function arError(err) {
+  const m = String(err?.message || err || "").toLowerCase();
+  if (m.includes("invalid login")) return "بيانات الدخول غير صحيحة.";
+  if (m.includes("already registered") || m.includes("already been registered")) return "هذا الحساب مسجل مسبقاً، سجّل الدخول.";
+  if (m.includes("password")) return "كلمة المرور ضعيفة، استخدم 8 أحرف على الأقل.";
+  if (m.includes("rate limit") || m.includes("too many")) return "محاولات كثيرة، انتظر قليلاً ثم أعد المحاولة.";
+  if (m.includes("email not confirmed")) return "الحساب يحتاج تأكيداً. راجع إعدادات تأكيد البريد في Supabase.";
+  if (m.includes("failed to fetch") || m.includes("network")) return "تعذر الاتصال. تحقق من الإنترنت.";
+  return "حدث خطأ غير متوقع. حاول مرة أخرى.";
+}
+
+let flash = "";
+
+// ---------- الواجهات ----------
+function viewAuth(mode) {
+  const reg = mode === "register";
+  const msg = flash;
+  flash = "";
+  app.innerHTML = `
+  <main class="auth">
+    <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
+    <form id="f" class="card" novalidate>
+      <h1>${reg ? "إنشاء حساب مريض" : "تسجيل الدخول"}</h1>
+      ${reg ? `<label>الاسم الكامل<input name="name" autocomplete="name" required></label>` : ""}
+      <label>رقم الهاتف أو البريد الإلكتروني
+        <input name="id" dir="ltr" inputmode="email" autocomplete="username" required></label>
+      ${reg ? `<label>رقم الهاتف (اختياري عند التسجيل بالبريد)
+        <input name="phone" dir="ltr" inputmode="tel" autocomplete="tel"></label>` : ""}
+      <label>كلمة المرور
+        <input name="pw" type="password" dir="ltr" minlength="8"
+               autocomplete="${reg ? "new-password" : "current-password"}" required></label>
+      <p id="msg" class="msg" role="alert">${esc(msg)}</p>
+      <button class="btn" id="go" type="submit">${reg ? "إنشاء الحساب" : "دخول"}</button>
+      <a class="switch" href="#/${reg ? "login" : "register"}">${reg ? "لدي حساب، تسجيل الدخول" : "مريض جديد؟ أنشئ حساباً"}</a>
+    </form>
+  </main>`;
+
+  const f = document.getElementById("f");
+  const msgEl = document.getElementById("msg");
+  const btn = document.getElementById("go");
+  const setMsg = (t, ok = false) => {
+    msgEl.textContent = t;
+    msgEl.className = "msg" + (ok ? " ok" : "");
+  };
+
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(f));
+    const email = identifierToEmail(v.id || "");
+    if (!email) return setMsg("أدخل رقم هاتف صحيحاً أو بريداً إلكترونياً صحيحاً.");
+    if ((v.pw || "").length < 8) return setMsg("كلمة المرور 8 أحرف على الأقل.");
+    if (reg && (v.name || "").trim().length < 2) return setMsg("اكتب اسمك الكامل.");
+
+    btn.disabled = true;
+    setMsg("");
+    try {
+      if (reg) {
+        const phone = v.id.includes("@") ? normalizePhone(v.phone) : normalizePhone(v.id);
+        const { data, error } = await sb.auth.signUp({
+          email,
+          password: v.pw,
+          options: { data: { full_name: v.name.trim(), phone: phone || null } },
+        });
+        if (error) throw error;
+        if (!data.session) {
+          setMsg("تم إنشاء الحساب. إن لم تدخل تلقائياً فسجّل الدخول (وتأكد من تعطيل تأكيد البريد في Supabase).", true);
+        }
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email, password: v.pw });
+        if (error) throw error;
+      }
+    } catch (err) {
+      setMsg(arError(err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function viewPanel(p) {
+  const next = (NEXT[p.role] || []).map((t) => `<li>${esc(t)}</li>`).join("");
+  app.innerHTML = `
+  <header class="top">
+    <div><span class="brand">TABEEB | طبيب</span>
+      <small>${esc(p.full_name || "مستخدم")} · ${esc(ROLE_LABEL[p.role])}</small></div>
+    <button class="ghost" id="out" type="button">خروج</button>
+  </header>
+  <main class="wrap">
+    <section class="card">
+      <h2>حسابي <span class="pill">${esc(ROLE_LABEL[p.role])}</span></h2>
+      <form id="pf" novalidate>
+        <label>الاسم<input name="name" value="${esc(p.full_name)}" autocomplete="name" required></label>
+        <label>الهاتف<input name="phone" value="${esc(p.phone)}" dir="ltr" inputmode="tel" autocomplete="tel"></label>
+        <p id="pmsg" class="msg" role="alert"></p>
+        <button class="btn" id="save" type="submit">حفظ</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>الأقسام القادمة</h2>
+      <ul class="next">${next}</ul>
+    </section>
+  </main>`;
+
+  document.getElementById("out").addEventListener("click", async () => {
+    await sb.auth.signOut();
+    location.hash = "#/login";
+  });
+
+  const pf = document.getElementById("pf");
+  const pmsg = document.getElementById("pmsg");
+  const save = document.getElementById("save");
+  pf.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(pf));
+    const name = (v.name || "").trim();
+    if (name.length < 2) {
+      pmsg.className = "msg";
+      return (pmsg.textContent = "اكتب اسماً صحيحاً.");
+    }
+    save.disabled = true;
+    const phone = v.phone ? normalizePhone(v.phone) : null;
+    const { error } = await sb.from("profiles").update({ full_name: name, phone }).eq("id", p.id);
+    save.disabled = false;
+    pmsg.className = error ? "msg" : "msg ok";
+    pmsg.textContent = error ? "تعذر الحفظ. حاول مرة أخرى." : "تم الحفظ.";
+  });
+}
+
+// ---------- الملف الشخصي والتوجيه ----------
+async function loadProfile(uid) {
+  for (let i = 0; i < 3; i++) {
+    const { data } = await sb.from("profiles").select("id, full_name, phone, role, is_active").eq("id", uid).maybeSingle();
+    if (data) return data;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return null;
+}
+
+async function route() {
+  const hash = location.hash.replace(/^#\//, "");
+  const {
+    data: { session },
+  } = await sb.auth.getSession();
+
+  if (!session) return viewAuth(hash === "register" ? "register" : "login");
+
+  const p = await loadProfile(session.user.id);
+  if (!p || !p.is_active) {
+    flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم.";
+    await sb.auth.signOut();
+    return;
+  }
+  const mine = ROLE_ROUTE[p.role];
+  if (hash !== mine) {
+    location.hash = "#/" + mine; // يعيد استدعاء route بعد hashchange
+    return;
+  }
+  viewPanel(p);
+}
+
+window.addEventListener("hashchange", route);
+sb.auth.onAuthStateChange((event) => {
+  if (event === "SIGNED_IN" || event === "SIGNED_OUT") route();
+});
+route();
