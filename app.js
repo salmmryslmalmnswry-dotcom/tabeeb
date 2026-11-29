@@ -3,6 +3,7 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import { renderHome, renderSearch, renderHospital, renderDoctor } from "./public.js";
+import { renderHospitalAdmin } from "./hospital.js";
 
 const app = document.getElementById("app");
 
@@ -212,6 +213,13 @@ async function openPanel(session, hash, stale) {
   if (hash !== mine) {
     location.hash = "#/" + mine; // يعيد استدعاء route بعد hashchange
     return;
+  }
+  if (p.role === "hospital_admin") {
+    const logout = async () => {
+      await sb.auth.signOut();
+      location.hash = "#/login";
+    };
+    return renderHospitalAdmin({ sb, app, stale, logout }, p);
   }
   viewPanel(p);
 }
