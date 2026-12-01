@@ -21,7 +21,9 @@ const TABS = [
   ["home", "الرئيسية"],
   ["doctors", "الأطباء"],
   ["shifts", "النوبات"],
+  ["appts", "الحجوزات"],
   ["reception", "الاستقبال"],
+  ["staff", "الموظفون"],
   ["settings", "الإعدادات"],
   ["sub", "الاشتراك"],
 ];
@@ -33,6 +35,10 @@ function errMsg(e) {
   if (m.includes("FORBIDDEN")) return "ليست لديك صلاحية لهذا الإجراء.";
   if (m.includes("INVALID_SUBSTITUTE")) return "الطبيب البديل غير صالح.";
   if (m.includes("INVALID_RANGE")) return "المدة غير صحيحة (الحد الأقصى 92 يوماً).";
+  if (m.includes("ACCOUNT_NOT_FOUND")) return "لم يُعثر على حساب بهذا الرقم أو البريد. اطلب منه إنشاء حساب في التطبيق أولاً.";
+  if (m.includes("ACCOUNT_ROLE_CONFLICT")) return "هذا الحساب له دور آخر ولا يمكن ربطه.";
+  if (m.includes("ALREADY_LINKED")) return "هذا الحساب مرتبط بطبيب آخر في منشأتك.";
+  if (m.includes("INVALID_STATUS")) return "لا يمكن تنفيذ هذا الإجراء على حالة الحجز الحالية.";
   if (m.includes("duplicate")) return "هذا السجل موجود مسبقاً.";
   if (m.includes("check constraint")) return "قيمة غير صالحة. راجع الحقول.";
   return "تعذر تنفيذ العملية. حاول مرة أخرى.";
@@ -111,7 +117,7 @@ export async function renderHospitalAdmin(ctx, profile) {
     const box = app.querySelector("#tabc");
     box.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
     try {
-      await { home, doctors, shifts, reception, settings, sub }[tab](box, ok);
+      await { home, doctors, shifts, appts, reception, staff, settings, sub }[tab](box, ok);
     } catch (e) {
       if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
     }
@@ -132,7 +138,7 @@ export async function renderHospitalAdmin(ctx, profile) {
     box.innerHTML = `
       <div class="stats">${stat(nDocs, "الأطباء")}${stat(nDuty, "المناوبون الآن")}${stat(nShifts, "نوبات اليوم")}${stat(nAppts, "حجوزات اليوم")}</div>
       ${h.status === "active" ? `<p><a class="switch" href="#/hospitals/${esc(h.slug)}">معاينة صفحة المنشأة للمرضى</a></p>` : ""}
-      <div class="card note"><p>الحجوزات والحضور والطوابير تُفعَّل في المراحل 5 و6 و7.</p></div>`;
+      <div class="card note"><p>الإعلانات والتقارير قيد التطوير وتُضاف في المراحل القادمة.</p></div>`;
   }
 
   // ------------------------------------------------------------------ الأطباء
@@ -154,7 +160,8 @@ export async function renderHospitalAdmin(ctx, profile) {
           <label>الحالة الفعلية الآن
             <select data-live="${esc(d.id)}">${Object.entries(LIVE).map(([k, l]) => `<option value="${k}" ${k === d.live_status ? "selected" : ""}>${l}</option>`).join("")}</select>
           </label>
-          <button class="ghost" data-edit="${esc(d.id)}" type="button">تعديل</button>
+          <div class="acts"><button class="ghost sm" data-edit="${esc(d.id)}" type="button">تعديل</button>
+            ${d.user_id ? `<span class="badge ok">حساب مرتبط</span> <button class="ghost sm" data-unlink="${esc(d.id)}" type="button">فك الربط</button>` : `<button class="ghost sm" data-link="${esc(d.id)}" type="button">ربط حساب الطبيب</button>`}</div>
         </div>`).join("")
           : `<div class="card empty"><p>لم تضف أطباء بعد.</p></div>`
       }</div>`;
@@ -167,6 +174,25 @@ export async function renderHospitalAdmin(ctx, profile) {
       s.addEventListener("change", async () => {
         const { error: e } = await sb.rpc("set_doctor_live_status", { p_doctor_id: s.dataset.live, p_status: s.value });
         e ? toast(errMsg(e), false) : toast("تم تحديث الحالة");
+      })
+    );
+    box.querySelectorAll("[data-link]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const id = prompt("اكتب رقم هاتف الطبيب أو بريده (يجب أن يكون قد أنشأ حساباً في TABEEB):");
+        if (!id || !id.trim()) return;
+        const { error: e } = await sb.rpc("link_doctor_account", { p_doctor_id: b.dataset.link, p_identifier: id.trim() });
+        if (e) return toast(errMsg(e), false);
+        toast("تم ربط الحساب. سيدخل الطبيب للوحته عند تسجيل الدخول.");
+        show();
+      })
+    );
+    box.querySelectorAll("[data-unlink]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (!confirm("فك ربط حساب هذا الطبيب؟")) return;
+        const { error: e } = await sb.rpc("unlink_doctor_account", { p_doctor_id: b.dataset.unlink });
+        if (e) return toast(errMsg(e), false);
+        toast("تم فك الربط");
+        show();
       })
     );
   }
@@ -372,10 +398,124 @@ export async function renderHospitalAdmin(ctx, profile) {
     }));
   }
 
+  // ------------------------------------------------------------------ الحجوزات
+  async function appts(box, ok) {
+    const [dr, nr] = await Promise.all([
+      sb.from("doctors").select("id,full_name").eq("hospital_id", h.id).order("full_name"),
+      sb.rpc("app_now"),
+    ]);
+    if (!ok()) return;
+    const docs = dr.data || [];
+    const s = nr.data ? String(nr.data) : "";
+    const day0 = s.length >= 10 ? s.slice(0, 10) : iso(new Date());
+    const AS = {
+      confirmed: ["مؤكد", "ok"], checked_in: ["وصل", "ok"], in_consultation: ["قيد الكشف", "ok"],
+      completed: ["انتهى الكشف", "off"], cancelled: ["ملغى", "off"], no_show: ["لم يحضر", "warn"], rescheduled: ["أُعيدت جدولته", "off"],
+    };
+    box.innerHTML = `
+      <form id="af" class="filters" novalidate>
+        <input type="date" name="d" value="${day0}">
+        <select name="doc"><option value="">كل الأطباء</option>${docs.map((d) => `<option value="${esc(d.id)}">${esc(d.full_name)}</option>`).join("")}</select>
+        <select name="st"><option value="">كل الحالات</option>${Object.entries(AS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join("")}</select>
+      </form>
+      <div id="alist"></div>`;
+    const f = box.querySelector("#af");
+    const list = box.querySelector("#alist");
+    let n = 0;
+    const run = async () => {
+      const my = ++n;
+      const x = Object.fromEntries(new FormData(f));
+      if (!x.d) {
+        list.innerHTML = `<p class="mut">اختر تاريخاً.</p>`;
+        return;
+      }
+      list.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
+      let q = sb.from("appointments")
+        .select("id,booking_number,appointment_time,status,doctors(full_name),profiles!appointments_patient_id_fkey(full_name)")
+        .eq("hospital_id", h.id).eq("appointment_date", x.d).order("appointment_time").limit(300);
+      if (x.doc) q = q.eq("doctor_id", x.doc);
+      if (x.st) q = q.eq("status", x.st);
+      const { data, error } = await q;
+      if (my !== n || !ok()) return;
+      if (error) {
+        list.innerHTML = `<div class="card empty"><p>تعذر تحميل الحجوزات.</p></div>`;
+        return;
+      }
+      const c = (st) => data.filter((a) => a.status === st).length;
+      list.innerHTML = data.length
+        ? `<p class="mut">الإجمالي ${data.length} · مؤكد ${c("confirmed")} · حضر ${c("checked_in") + c("in_consultation") + c("completed")} · ملغى ${c("cancelled")} · لم يحضر ${c("no_show")}</p>` +
+          data.map((a) => {
+            const [l, cls] = AS[a.status] || [a.status, "off"];
+            return `<div class="card"><strong>${esc(a.profiles?.full_name || "مريض")}</strong>
+              <small class="mut">${esc(a.doctors?.full_name || "")} · ${hhmm(a.appointment_time)} · <span dir="ltr">${esc(a.booking_number)}</span></small>
+              <div><span class="badge ${cls}">${l}</span></div>
+              ${a.status === "confirmed" ? `<div class="acts"><button class="ghost sm" data-cx="${esc(a.id)}" type="button">إلغاء الحجز</button></div>` : ""}</div>`;
+          }).join("")
+        : `<div class="card empty"><p>لا توجد حجوزات مطابقة.</p></div>`;
+    };
+    f.addEventListener("change", run);
+    list.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-cx]");
+      if (!b || !confirm("إلغاء هذا الحجز؟ سيُرسل إشعار للمريض.")) return;
+      b.disabled = true;
+      const { error } = await sb.rpc("cancel_appointment", { p_appointment_id: b.dataset.cx, p_reason: "إلغاء من المنشأة" });
+      if (error) {
+        b.disabled = false;
+        return toast(errMsg(error), false);
+      }
+      toast("تم إلغاء الحجز");
+      run();
+    });
+    run();
+  }
+
   // ------------------------------------------------------------------ الاستقبال والطوابير
   async function reception(box) {
     box.innerHTML = "";
     mountReception({ sb }, box, h);
+  }
+
+  // ------------------------------------------------------------------ الموظفون
+  async function staff(box, ok) {
+    const { data, error } = await sb
+      .from("hospital_staff").select("id,staff_role,profiles(full_name,phone)")
+      .eq("hospital_id", h.id).eq("is_active", true).order("created_at");
+    if (error) throw error;
+    if (!ok()) return;
+    const ROLE = { hospital_admin: "مدير", receptionist: "موظف استقبال" };
+    box.innerHTML = `
+      <section class="card"><h2>الموظفون</h2>
+        ${data.map((s) => `<div class="rowx"><span><strong>${esc(s.profiles?.full_name || "—")}</strong>
+          <small class="mut"> ${ROLE[s.staff_role] || ""} ${esc(s.profiles?.phone || "")}</small></span>
+          ${s.staff_role === "receptionist" ? `<button class="ghost sm" data-rm="${esc(s.id)}" type="button">إزالة</button>` : ""}</div>`).join("")}
+      </section>
+      <form id="stf" class="card" novalidate>
+        <h2>إضافة موظف استقبال</h2>
+        <p class="mut">يجب أن يكون الموظف قد أنشأ حساباً في TABEEB. اكتب رقم هاتفه أو بريده.</p>
+        <label>الهاتف أو البريد<input name="id" dir="ltr" autocomplete="off" required></label>
+        <p class="msg" id="stmsg" role="alert"></p>
+        <button class="btn" type="submit">إضافة</button>
+      </form>`;
+    box.querySelector("#stf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = String(new FormData(e.target).get("id") || "").trim();
+      const msg = box.querySelector("#stmsg");
+      if (!id) return (msg.textContent = "اكتب الهاتف أو البريد.");
+      msg.textContent = "";
+      const { error: er } = await sb.rpc("add_staff", { p_hospital_id: h.id, p_identifier: id });
+      if (er) return (msg.textContent = errMsg(er));
+      toast("تمت إضافة الموظف");
+      show();
+    });
+    box.querySelectorAll("[data-rm]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (!confirm("إزالة هذا الموظف؟")) return;
+        const { error: er } = await sb.rpc("remove_staff", { p_staff_id: b.dataset.rm });
+        if (er) return toast(errMsg(er), false);
+        toast("تمت الإزالة");
+        show();
+      })
+    );
   }
 
   // ------------------------------------------------------------------ الإعدادات
