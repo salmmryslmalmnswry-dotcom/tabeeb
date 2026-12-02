@@ -1,0 +1,345 @@
+// TABEEB | المرحلة 8: لوحة المالك (المستشفيات، الاشتراكات، المدفوعات، المراجع، الدعم).
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const HSTATUS = { pending: "قيد المراجعة", active: "نشطة", suspended: "موقوفة", rejected: "مرفوضة", archived: "مؤرشفة" };
+const FTYPE = { hospital: "مستشفى", clinic: "عيادة", dispensary: "مستوصف" };
+const SUBSTATUS = { trial: "تجريبي", active: "نشط", expired: "منتهي", suspended: "معلّق", cancelled: "ملغى" };
+const TABS = [
+  ["home", "الرئيسية"], ["hospitals", "المستشفيات"], ["plans", "الباقات"],
+  ["geo", "المدن"], ["specs", "التخصصات"], ["tickets", "الدعم"],
+];
+
+function errMsg(e) {
+  const m = String(e?.message || e || "");
+  const map = [
+    ["SLUG_TAKEN", "هذا المعرّف (slug) مستخدم مسبقاً، اختر غيره."],
+    ["INVALID_SLUG", "المعرّف يجب أن يكون أحرفاً إنجليزية صغيرة وأرقاماً وشرطات فقط."],
+    ["ACCOUNT_NOT_FOUND", "لم يُعثر على حساب بهذا الرقم أو البريد. يجب أن ينشئ حساباً في التطبيق أولاً."],
+    ["ACCOUNT_ROLE_CONFLICT", "هذا الحساب له دور آخر ولا يمكن استخدامه مديراً."],
+    ["PLAN_NOT_FOUND", "الباقة غير موجودة."],
+    ["HOSPITAL_NOT_FOUND", "المنشأة غير موجودة."],
+    ["INVALID_RANGE", "المدة غير صحيحة."],
+    ["INVALID_AMOUNT", "المبلغ غير صحيح."],
+    ["FORBIDDEN", "ليست لديك صلاحية لهذا الإجراء."],
+    ["duplicate", "هذا السجل موجود مسبقاً."],
+  ];
+  for (const [k, v] of map) if (m.includes(k)) return v;
+  if (m.includes("Failed to fetch")) return "تعذر الاتصال. تحقق من الإنترنت.";
+  return "تعذر تنفيذ العملية. حاول مرة أخرى.";
+}
+
+function toast(text, ok = true) {
+  const d = document.createElement("div");
+  d.className = "toast" + (ok ? "" : " bad");
+  d.textContent = text;
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 2800);
+}
+
+export async function renderOwnerPanel(ctx, profile) {
+  const { sb, app, stale, logout } = ctx;
+  let tab = "home";
+  let seq = 0;
+
+  function draw() {
+    app.innerHTML = `
+    <header class="top"><div><span class="brand">TABEEB | طبيب</span><small>مالك المنصة · ${esc(profile.full_name)}</small></div>
+      <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav></header>
+    <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
+    <main class="wrap" id="tabc"></main>`;
+    app.querySelector("#out").addEventListener("click", logout);
+    app.querySelectorAll(".tb").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; draw(); }));
+    show();
+  }
+
+  async function show() {
+    const my = ++seq;
+    const ok = () => my === seq && !stale();
+    const box = app.querySelector("#tabc");
+    box.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
+    try {
+      await { home, hospitals, plans, geo, specs, tickets }[tab](box, ok);
+    } catch {
+      if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
+    }
+  }
+
+  // ================================================================ الرئيسية
+  async function home(box, ok) {
+    const { data, error } = await sb.rpc("owner_dashboard_stats");
+    if (error) throw error;
+    if (!ok()) return;
+    const s = data;
+    const stat = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
+    box.innerHTML = `
+      <div class="stats">
+        ${stat(s.hospitals_total + s.clinics_total, "المنشآت")}${stat(s.active_hospitals, "نشطة")}
+        ${stat(s.pending_hospitals, "بانتظار المراجعة")}${stat(s.doctors_total, "الأطباء")}
+        ${stat(s.patients_total, "المرضى")}${stat(s.appointments_today, "حجوزات اليوم")}
+        ${stat(s.subs_active, "اشتراكات سارية")}${stat(s.subs_expired, "اشتراكات منتهية")}
+      </div>
+      <section class="card"><h2>الإيرادات</h2>
+        <p class="info">الإجمالي: ${Number(s.revenue_total).toLocaleString()} $</p>
+        <p class="info">آخر 30 يوماً: ${Number(s.revenue_30d).toLocaleString()} $</p></section>
+      ${s.pending_hospitals ? `<div class="banner">يوجد ${s.pending_hospitals} طلب تسجيل بانتظار المراجعة. <a href="#" id="go1">عرضها</a></div>` : ""}
+      ${s.open_tickets ? `<div class="card note"><p>تذاكر دعم مفتوحة: ${s.open_tickets}</p></div>` : ""}`;
+    box.querySelector("#go1")?.addEventListener("click", (e) => { e.preventDefault(); tab = "hospitals"; draw(); });
+  }
+
+  // ================================================================ المستشفيات
+  async function hospitals(box, ok) {
+    const { data, error } = await sb
+      .from("hospitals")
+      .select("id,slug,name_ar,facility_type,status,phone,cities(name_ar),subscriptions(status,ends_at,subscription_plans(name_ar))")
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    if (!ok()) return;
+
+    const row = (h) => {
+      const sub = (h.subscriptions || []).sort((a, b) => new Date(b.ends_at) - new Date(a.ends_at))[0];
+      return `<div class="card">
+        <strong>${esc(h.name_ar)}</strong> <span class="badge ${h.status === "active" ? "ok" : h.status === "pending" ? "warn" : "off"}">${HSTATUS[h.status]}</span>
+        <small class="mut">${esc(FTYPE[h.facility_type])} · ${esc(h.cities?.name_ar || "")} · <span dir="ltr">${esc(h.phone || "")}</span></small>
+        ${sub ? `<p class="info">الاشتراك: ${esc(sub.subscription_plans?.name_ar || "")} · ${SUBSTATUS[sub.status] || sub.status} · ينتهي ${esc(new Date(sub.ends_at).toLocaleDateString("ar"))}</p>` : `<p class="info mut">لا يوجد اشتراك</p>`}
+        <div class="acts">
+          ${h.status === "pending" ? `<button class="btn sm" data-st="${esc(h.id)}" data-v="active" type="button">اعتماد</button><button class="ghost sm" data-st="${esc(h.id)}" data-v="rejected" type="button">رفض</button>` : ""}
+          ${h.status === "active" ? `<button class="ghost sm" data-st="${esc(h.id)}" data-v="suspended" type="button">إيقاف</button>` : ""}
+          ${h.status === "suspended" ? `<button class="btn sm" data-st="${esc(h.id)}" data-v="active" type="button">إعادة تفعيل</button>` : ""}
+          <a class="ghost sm" href="#/hospitals/${esc(h.slug)}" target="_blank">معاينة</a>
+          <button class="ghost sm" data-sub="${esc(h.id)}" type="button">الاشتراك</button>
+        </div></div>`;
+    };
+
+    box.innerHTML = `<button class="btn" id="addh" type="button">+ تسجيل منشأة جديدة</button>
+      <div style="margin-top:12px">${data.length ? data.map(row).join("") : `<div class="card empty"><p>لا توجد منشآت.</p></div>`}</div>`;
+
+    box.querySelector("#addh").addEventListener("click", () => hospitalForm(box));
+    box.querySelectorAll("[data-st]").forEach((b) => b.addEventListener("click", async () => {
+      const label = { active: "اعتماد/تفعيل", rejected: "رفض", suspended: "إيقاف" }[b.dataset.v];
+      if (!confirm(`تأكيد: ${label} هذه المنشأة؟`)) return;
+      b.disabled = true;
+      const { error: er } = await sb.rpc("owner_set_hospital_status", { p_hospital_id: b.dataset.st, p_status: b.dataset.v });
+      if (er) { b.disabled = false; return toast(errMsg(er), false); }
+      toast("تم التحديث");
+      show();
+    }));
+    box.querySelectorAll("[data-sub]").forEach((b) => b.addEventListener("click", () => subForm(box, b.dataset.sub, data.find((h) => h.id === b.dataset.sub))));
+  }
+
+  async function hospitalForm(box) {
+    const [{ data: cities }, { data: pls }] = await Promise.all([
+      sb.from("cities").select("id,name_ar").order("name_ar"),
+      sb.from("subscription_plans").select("code,name_ar").eq("is_active", true),
+    ]);
+    box.innerHTML = `<form id="hf" class="card" novalidate>
+      <h2>تسجيل منشأة جديدة</h2>
+      <label>الاسم<input name="name" required></label>
+      <label>المعرّف (slug، أحرف إنجليزية صغيرة وأرقام وشرطات)<input name="slug" dir="ltr" pattern="[a-z0-9-]+" required></label>
+      <label>النوع<select name="type"><option value="hospital">مستشفى</option><option value="clinic">عيادة</option><option value="dispensary">مستوصف</option></select></label>
+      <label>المدينة<select name="city"><option value="">—</option>${(cities || []).map((c) => `<option value="${c.id}">${esc(c.name_ar)}</option>`).join("")}</select></label>
+      <label>رقم التواصل<input name="phone" dir="ltr" inputmode="tel"></label>
+      <label>العنوان<input name="address"></label>
+      <label>الباقة<select name="plan">${(pls || []).map((p) => `<option value="${p.code}">${esc(p.name_ar)}</option>`).join("")}</select></label>
+      <label>حساب مدير المنشأة (هاتف أو بريد لحساب موجود في التطبيق)<input name="admin" dir="ltr" required></label>
+      <p class="msg" id="hmsg" role="alert"></p>
+      <button class="btn" type="submit">تسجيل</button>
+      <button class="ghost wide" id="hcancel" type="button">رجوع</button></form>`;
+    box.querySelector("#hcancel").addEventListener("click", show);
+    box.querySelector("#hf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const x = Object.fromEntries(new FormData(e.target));
+      const msg = box.querySelector("#hmsg");
+      if ((x.name || "").trim().length < 2) return (msg.textContent = "اكتب اسم المنشأة.");
+      if (!/^[a-z0-9-]+$/.test(x.slug || "")) return (msg.textContent = "المعرّف غير صحيح.");
+      if (!(x.admin || "").trim()) return (msg.textContent = "اكتب حساب مدير المنشأة.");
+      msg.textContent = "";
+      const { error } = await sb.rpc("owner_create_hospital", {
+        p_slug: x.slug.trim(), p_name: x.name.trim(), p_facility_type: x.type,
+        p_city_id: x.city ? Number(x.city) : null, p_area_id: null,
+        p_phone: x.phone?.trim() || null, p_address: x.address?.trim() || null,
+        p_admin_identifier: x.admin.trim(), p_plan_code: x.plan,
+      });
+      if (error) return (msg.textContent = errMsg(error));
+      toast("تم تسجيل المنشأة، بانتظار اعتمادها");
+      show();
+    });
+  }
+
+  async function subForm(box, hid, h) {
+    const { data: pls } = await sb.from("subscription_plans").select("id,code,name_ar,price_monthly,price_yearly").eq("is_active", true);
+    box.innerHTML = `<form id="sf" class="card" novalidate>
+      <h2>اشتراك: ${esc(h?.name_ar || "")}</h2>
+      <label>الباقة<select name="plan">${(pls || []).map((p) => `<option value="${p.id}" data-m="${p.price_monthly}" data-y="${p.price_yearly}">${esc(p.name_ar)}</option>`).join("")}</select></label>
+      <label>الدورة<select name="period"><option value="monthly">شهري</option><option value="yearly">سنوي</option></select></label>
+      <label>عدد الأيام<input name="days" type="number" min="1" value="30" inputmode="numeric" required></label>
+      <label>المبلغ المدفوع ($)<input name="price" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+      <label>طريقة الدفع<select name="method"><option value="">بدون دفعة الآن</option><option value="cash">نقداً</option><option value="bank_transfer">تحويل بنكي</option><option value="other">أخرى</option></select></label>
+      <label>مرجع الدفع (اختياري)<input name="ref"></label>
+      <p class="msg" id="smsg" role="alert"></p>
+      <button class="btn" type="submit">تفعيل/تجديد الاشتراك</button>
+      <button class="ghost wide" id="scancel" type="button">رجوع</button></form>`;
+    box.querySelector("#scancel").addEventListener("click", show);
+    const pf = box.querySelector("#sf");
+    pf.plan.addEventListener("change", () => {
+      const o = pf.plan.selectedOptions[0];
+      pf.price.value = pf.period.value === "yearly" ? o.dataset.y : o.dataset.m;
+    });
+    pf.period.addEventListener("change", () => pf.plan.dispatchEvent(new Event("change")));
+    pf.plan.dispatchEvent(new Event("change"));
+    pf.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const x = Object.fromEntries(new FormData(pf));
+      const msg = box.querySelector("#smsg");
+      if (!(Number(x.days) > 0)) return (msg.textContent = "عدد الأيام غير صحيح.");
+      msg.textContent = "";
+      const { error } = await sb.rpc("owner_set_subscription", {
+        p_hospital_id: hid, p_plan_id: Number(x.plan), p_period: x.period, p_days: Number(x.days),
+        p_price: Number(x.price) || 0, p_method: x.method || null, p_reference: x.ref?.trim() || null, p_discount_note: null,
+      });
+      if (error) return (msg.textContent = errMsg(error));
+      toast("تم تحديث الاشتراك");
+      show();
+    });
+  }
+
+  // ================================================================ الباقات
+  async function plans(box, ok) {
+    const { data, error } = await sb.from("subscription_plans").select("*").order("price_monthly");
+    if (error) throw error;
+    if (!ok()) return;
+    box.innerHTML = `<button class="btn" id="addp" type="button">+ باقة جديدة</button>
+      <div style="margin-top:12px">${data.map((p) => `
+      <div class="card">
+        <strong>${esc(p.name_ar)}</strong> ${p.is_active ? "" : `<span class="badge off">موقوفة</span>`}
+        <small class="mut">شهري ${p.price_monthly}$ · سنوي ${p.price_yearly}$ · أطباء ${p.max_doctors ?? "غير محدود"} · فروع ${p.max_branches ?? "غير محدود"} · موظفون ${p.max_staff ?? "غير محدود"}</small>
+        <div class="acts"><button class="ghost sm" data-edit="${p.id}" type="button">تعديل</button></div>
+      </div>`).join("")}</div>`;
+    box.querySelector("#addp").addEventListener("click", () => planForm(box, null));
+    box.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => planForm(box, data.find((p) => p.id === Number(b.dataset.edit)))));
+  }
+
+  function planForm(box, p) {
+    const v = p || { price_monthly: 0, price_yearly: 0, trial_days: 14, is_active: true };
+    box.innerHTML = `<form id="pf" class="card" novalidate>
+      <h2>${p ? "تعديل باقة" : "باقة جديدة"}</h2>
+      <label>الرمز (code، إنجليزي)<input name="code" dir="ltr" value="${esc(v.code)}" ${p ? "readonly" : ""} required></label>
+      <label>الاسم<input name="name" value="${esc(v.name_ar)}" required></label>
+      <label>السعر الشهري ($)<input name="pm" type="number" min="0" step="0.01" value="${esc(v.price_monthly)}" inputmode="decimal" required></label>
+      <label>السعر السنوي ($)<input name="py" type="number" min="0" step="0.01" value="${esc(v.price_yearly)}" inputmode="decimal" required></label>
+      <label>الحد الأقصى للأطباء (فارغ = غير محدود)<input name="md" type="number" min="1" value="${esc(v.max_doctors)}" inputmode="numeric"></label>
+      <label>الحد الأقصى للفروع<input name="mb" type="number" min="1" value="${esc(v.max_branches)}" inputmode="numeric"></label>
+      <label>الحد الأقصى للموظفين<input name="ms" type="number" min="1" value="${esc(v.max_staff)}" inputmode="numeric"></label>
+      <label>أيام التجربة المجانية<input name="trial" type="number" min="0" value="${esc(v.trial_days)}" inputmode="numeric" required></label>
+      <label class="chk"><input type="checkbox" name="qr" ${v.features?.qr_checkin ? "checked" : ""}> تشمل QR والحضور</label>
+      <label class="chk"><input type="checkbox" name="queue" ${v.features?.queue ? "checked" : ""}> تشمل الطوابير</label>
+      <label class="chk"><input type="checkbox" name="active" ${v.is_active ? "checked" : ""}> الباقة فعّالة</label>
+      <p class="msg" id="pmsg" role="alert"></p>
+      <button class="btn" type="submit">حفظ</button>
+      <button class="ghost wide" id="pcancel" type="button">رجوع</button></form>`;
+    box.querySelector("#pcancel").addEventListener("click", show);
+    box.querySelector("#pf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const x = Object.fromEntries(new FormData(e.target));
+      const msg = box.querySelector("#pmsg");
+      if (!/^[a-z0-9_-]+$/i.test(x.code || "")) return (msg.textContent = "الرمز يجب أن يكون إنجليزياً بلا مسافات.");
+      if ((x.name || "").trim().length < 2) return (msg.textContent = "اكتب اسم الباقة.");
+      msg.textContent = "";
+      const row = {
+        code: x.code.trim(), name_ar: x.name.trim(),
+        price_monthly: Number(x.pm) || 0, price_yearly: Number(x.py) || 0,
+        max_doctors: x.md === "" ? null : Number(x.md), max_branches: x.mb === "" ? null : Number(x.mb),
+        max_staff: x.ms === "" ? null : Number(x.ms), trial_days: Number(x.trial) || 0,
+        features: { qr_checkin: !!x.qr, queue: !!x.queue, booking: true, schedules: true },
+        is_active: !!x.active,
+      };
+      const { error } = p ? await sb.from("subscription_plans").update(row).eq("id", p.id) : await sb.from("subscription_plans").insert(row);
+      if (error) return (msg.textContent = errMsg(error));
+      toast("تم الحفظ");
+      show();
+    });
+  }
+
+  // ================================================================ المدن والمناطق
+  async function geo(box, ok) {
+    const { data: cities, error } = await sb.from("cities").select("id,name_ar,is_active,areas(id,name_ar,is_active)").order("name_ar");
+    if (error) throw error;
+    if (!ok()) return;
+    box.innerHTML = `
+      <form id="cf" class="card" novalidate><h2>إضافة مدينة</h2>
+        <label>اسم المدينة<input name="name" required></label><button class="btn" type="submit">إضافة</button></form>
+      ${cities.map((c) => `<div class="card">
+        <strong>${esc(c.name_ar)}</strong> ${c.is_active ? "" : `<span class="badge off">موقوفة</span>`}
+        <button class="ghost sm" data-togc="${c.id}" data-v="${!c.is_active}" type="button">${c.is_active ? "إيقاف" : "تفعيل"}</button>
+        <div style="margin-top:8px">${(c.areas || []).map((a) => `<div class="rowx"><span>${esc(a.name_ar)} ${a.is_active ? "" : `<span class="badge off">موقوفة</span>`}</span>
+          <button class="ghost sm" data-toga="${a.id}" data-v="${!a.is_active}" type="button">${a.is_active ? "إيقاف" : "تفعيل"}</button></div>`).join("")}</div>
+        <form class="sub-form" data-areaf="${c.id}"><input name="name" placeholder="اسم منطقة جديدة" required><button class="btn sm" type="submit">إضافة منطقة</button></form>
+      </div>`).join("")}`;
+    box.querySelector("#cf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = String(new FormData(e.target).get("name") || "").trim();
+      if (!name) return;
+      const { error: er } = await sb.from("cities").insert({ name_ar: name });
+      er ? toast(errMsg(er), false) : (toast("تمت الإضافة"), show());
+    });
+    box.querySelectorAll("[data-areaf]").forEach((f) => f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = String(new FormData(f).get("name") || "").trim();
+      if (!name) return;
+      const { error: er } = await sb.from("areas").insert({ city_id: Number(f.dataset.areaf), name_ar: name });
+      er ? toast(errMsg(er), false) : (toast("تمت الإضافة"), show());
+    }));
+    box.querySelectorAll("[data-togc]").forEach((b) => b.addEventListener("click", async () => {
+      const { error: er } = await sb.from("cities").update({ is_active: b.dataset.v === "true" }).eq("id", b.dataset.togc);
+      er ? toast(errMsg(er), false) : show();
+    }));
+    box.querySelectorAll("[data-toga]").forEach((b) => b.addEventListener("click", async () => {
+      const { error: er } = await sb.from("areas").update({ is_active: b.dataset.v === "true" }).eq("id", b.dataset.toga);
+      er ? toast(errMsg(er), false) : show();
+    }));
+  }
+
+  // ================================================================ التخصصات
+  async function specs(box, ok) {
+    const { data, error } = await sb.from("specialties").select("*").order("sort_order");
+    if (error) throw error;
+    if (!ok()) return;
+    box.innerHTML = `
+      <form id="sf" class="card" novalidate><h2>إضافة تخصص</h2>
+        <label>الاسم<input name="name" required></label>
+        <label>المعرّف (slug، إنجليزي)<input name="slug" dir="ltr" pattern="[a-z0-9-]+" required></label>
+        <button class="btn" type="submit">إضافة</button></form>
+      ${data.map((s) => `<div class="rowx"><span>${esc(s.name_ar)} ${s.is_active ? "" : `<span class="badge off">موقوف</span>`}</span>
+        <button class="ghost sm" data-tog="${s.id}" data-v="${!s.is_active}" type="button">${s.is_active ? "إيقاف" : "تفعيل"}</button></div>`).join("")}`;
+    box.querySelector("#sf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const x = Object.fromEntries(new FormData(e.target));
+      if ((x.name || "").trim().length < 2 || !/^[a-z0-9-]+$/.test(x.slug || "")) return toast("تحقق من الاسم والمعرّف.", false);
+      const { error: er } = await sb.from("specialties").insert({ name_ar: x.name.trim(), slug: x.slug.trim(), sort_order: data.length + 1 });
+      er ? toast(errMsg(er), false) : (toast("تمت الإضافة"), show());
+    });
+    box.querySelectorAll("[data-tog]").forEach((b) => b.addEventListener("click", async () => {
+      const { error: er } = await sb.from("specialties").update({ is_active: b.dataset.v === "true" }).eq("id", b.dataset.tog);
+      er ? toast(errMsg(er), false) : show();
+    }));
+  }
+
+  // ================================================================ الدعم الفني
+  async function tickets(box, ok) {
+    const { data, error } = await sb.from("support_tickets").select("id,subject,body,status,created_at,profiles(full_name,phone)").order("created_at", { ascending: false }).limit(100);
+    if (error) throw error;
+    if (!ok()) return;
+    box.innerHTML = data.length ? data.map((t) => `<div class="card">
+        <strong>${esc(t.subject)}</strong> <span class="badge ${t.status === "open" ? "warn" : "off"}">${t.status === "open" ? "مفتوحة" : t.status === "in_progress" ? "قيد المعالجة" : "مغلقة"}</span>
+        <p class="info">${esc(t.body)}</p>
+        <small class="mut">${esc(t.profiles?.full_name || "")} · ${esc(new Date(t.created_at).toLocaleString("ar"))}</small>
+        ${t.status !== "closed" ? `<div class="acts"><button class="ghost sm" data-tk="${t.id}" data-v="in_progress" type="button">قيد المعالجة</button>
+          <button class="ghost sm" data-tk="${t.id}" data-v="closed" type="button">إغلاق</button></div>` : ""}
+      </div>`).join("") : `<div class="card empty"><p>لا توجد تذاكر دعم.</p></div>`;
+    box.querySelectorAll("[data-tk]").forEach((b) => b.addEventListener("click", async () => {
+      const { error: er } = await sb.from("support_tickets").update({ status: b.dataset.v }).eq("id", b.dataset.tk);
+      er ? toast(errMsg(er), false) : (toast("تم التحديث"), show());
+    }));
+  }
+
+  draw();
+}

@@ -160,8 +160,7 @@ export async function renderHospitalAdmin(ctx, profile) {
           <label>الحالة الفعلية الآن
             <select data-live="${esc(d.id)}">${Object.entries(LIVE).map(([k, l]) => `<option value="${k}" ${k === d.live_status ? "selected" : ""}>${l}</option>`).join("")}</select>
           </label>
-          <div class="acts"><button class="ghost sm" data-edit="${esc(d.id)}" type="button">تعديل</button>
-            ${d.user_id ? `<span class="badge ok">حساب مرتبط</span> <button class="ghost sm" data-unlink="${esc(d.id)}" type="button">فك الربط</button>` : `<button class="ghost sm" data-link="${esc(d.id)}" type="button">ربط حساب الطبيب</button>`}</div>
+          <button class="ghost sm" data-edit="${esc(d.id)}" type="button">تعديل</button>
         </div>`).join("")
           : `<div class="card empty"><p>لم تضف أطباء بعد.</p></div>`
       }</div>`;
@@ -174,25 +173,6 @@ export async function renderHospitalAdmin(ctx, profile) {
       s.addEventListener("change", async () => {
         const { error: e } = await sb.rpc("set_doctor_live_status", { p_doctor_id: s.dataset.live, p_status: s.value });
         e ? toast(errMsg(e), false) : toast("تم تحديث الحالة");
-      })
-    );
-    box.querySelectorAll("[data-link]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        const id = prompt("اكتب رقم هاتف الطبيب أو بريده (يجب أن يكون قد أنشأ حساباً في TABEEB):");
-        if (!id || !id.trim()) return;
-        const { error: e } = await sb.rpc("link_doctor_account", { p_doctor_id: b.dataset.link, p_identifier: id.trim() });
-        if (e) return toast(errMsg(e), false);
-        toast("تم ربط الحساب. سيدخل الطبيب للوحته عند تسجيل الدخول.");
-        show();
-      })
-    );
-    box.querySelectorAll("[data-unlink]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        if (!confirm("فك ربط حساب هذا الطبيب؟")) return;
-        const { error: e } = await sb.rpc("unlink_doctor_account", { p_doctor_id: b.dataset.unlink });
-        if (e) return toast(errMsg(e), false);
-        toast("تم فك الربط");
-        show();
       })
     );
   }

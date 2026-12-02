@@ -195,3 +195,6 @@ a.ghost { text-decoration: none; display: inline-block; }
 .dlabel { opacity: .7; margin-top: 8px; }
 .dnow { font-size: 5rem; font-weight: 700; color: #00e0f0; line-height: 1.1; }
 .dnext { font-size: 1.5rem; margin-top: 6px; }
+
+/* ===== المرحلة 8: لوحة المالك ===== */
+.banner a { color: #8a5a00; font-weight: 700; text-decoration: underline; }

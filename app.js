@@ -6,6 +6,7 @@ import { renderHome, renderSearch, renderHospital, renderDoctor } from "./public
 import { renderHospitalAdmin } from "./hospital.js";
 import { renderBook, renderPatient } from "./patient.js";
 import { renderReceptionPanel, renderDisplay } from "./reception.js";
+import { renderOwnerPanel } from "./owner.js";
 
 const app = document.getElementById("app");
 
@@ -223,6 +224,13 @@ async function openPanel(session, hash, stale) {
       location.hash = "#/login";
     };
     return renderHospitalAdmin({ sb, app, stale, logout }, p);
+  }
+  if (p.role === "super_admin") {
+    const logout = async () => {
+      await sb.auth.signOut();
+      location.hash = "#/login";
+    };
+    return renderOwnerPanel({ sb, app, stale, logout }, p);
   }
   if (p.role === "receptionist") {
     const logout = async () => {
