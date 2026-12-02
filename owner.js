@@ -6,7 +6,7 @@ const FTYPE = { hospital: "مستشفى", clinic: "عيادة", dispensary: "م�
 const SUBSTATUS = { trial: "تجريبي", active: "نشط", expired: "منتهي", suspended: "معلّق", cancelled: "ملغى" };
 const TABS = [
   ["home", "الرئيسية"], ["hospitals", "المستشفيات"], ["plans", "الباقات"],
-  ["geo", "المدن"], ["specs", "التخصصات"], ["tickets", "الدعم"],
+  ["geo", "المحافظات"], ["specs", "التخصصات"], ["tickets", "الدعم"],
 ];
 
 function errMsg(e) {
@@ -127,16 +127,20 @@ export async function renderOwnerPanel(ctx, profile) {
   }
 
   async function hospitalForm(box) {
-    const [{ data: cities }, { data: pls }] = await Promise.all([
-      sb.from("cities").select("id,name_ar").order("name_ar"),
+    const [{ data: cities }, { data: areas }, { data: pls }] = await Promise.all([
+      sb.from("cities").select("id,name_ar").eq("is_active", true).order("name_ar"),
+      sb.from("areas").select("id,city_id,name_ar").eq("is_active", true).order("name_ar"),
       sb.from("subscription_plans").select("code,name_ar").eq("is_active", true),
     ]);
+    const areaOpts = (cid) => (areas || []).filter((a) => String(a.city_id) === String(cid))
+      .map((a) => `<option value="${a.id}">${esc(a.name_ar)}</option>`).join("");
     box.innerHTML = `<form id="hf" class="card" novalidate>
       <h2>تسجيل منشأة جديدة</h2>
       <label>الاسم<input name="name" required></label>
       <label>المعرّف (slug، أحرف إنجليزية صغيرة وأرقام وشرطات)<input name="slug" dir="ltr" pattern="[a-z0-9-]+" required></label>
       <label>النوع<select name="type"><option value="hospital">مستشفى</option><option value="clinic">عيادة</option><option value="dispensary">مستوصف</option></select></label>
-      <label>المدينة<select name="city"><option value="">—</option>${(cities || []).map((c) => `<option value="${c.id}">${esc(c.name_ar)}</option>`).join("")}</select></label>
+      <label>المحافظة<select name="city"><option value="">—</option>${(cities || []).map((c) => `<option value="${c.id}">${esc(c.name_ar)}</option>`).join("")}</select></label>
+      <label>المديرية<select name="area"><option value="">اختر المحافظة أولاً</option></select></label>
       <label>رقم التواصل<input name="phone" dir="ltr" inputmode="tel"></label>
       <label>العنوان<input name="address"></label>
       <label>الباقة<select name="plan">${(pls || []).map((p) => `<option value="${p.code}">${esc(p.name_ar)}</option>`).join("")}</select></label>
@@ -145,7 +149,13 @@ export async function renderOwnerPanel(ctx, profile) {
       <button class="btn" type="submit">تسجيل</button>
       <button class="ghost wide" id="hcancel" type="button">رجوع</button></form>`;
     box.querySelector("#hcancel").addEventListener("click", show);
-    box.querySelector("#hf").addEventListener("submit", async (e) => {
+    const hf = box.querySelector("#hf");
+    hf.city.addEventListener("change", () => {
+      hf.area.innerHTML = hf.city.value
+        ? `<option value="">— بدون مديرية محددة —</option>${areaOpts(hf.city.value)}`
+        : `<option value="">اختر المحافظة أولاً</option>`;
+    });
+    hf.addEventListener("submit", async (e) => {
       e.preventDefault();
       const x = Object.fromEntries(new FormData(e.target));
       const msg = box.querySelector("#hmsg");
@@ -155,7 +165,7 @@ export async function renderOwnerPanel(ctx, profile) {
       msg.textContent = "";
       const { error } = await sb.rpc("owner_create_hospital", {
         p_slug: x.slug.trim(), p_name: x.name.trim(), p_facility_type: x.type,
-        p_city_id: x.city ? Number(x.city) : null, p_area_id: null,
+        p_city_id: x.city ? Number(x.city) : null, p_area_id: x.area ? Number(x.area) : null,
         p_phone: x.phone?.trim() || null, p_address: x.address?.trim() || null,
         p_admin_identifier: x.admin.trim(), p_plan_code: x.plan,
       });
@@ -259,20 +269,20 @@ export async function renderOwnerPanel(ctx, profile) {
     });
   }
 
-  // ================================================================ المدن والمناطق
+  // ================================================================ المحافظات والمديريات
   async function geo(box, ok) {
     const { data: cities, error } = await sb.from("cities").select("id,name_ar,is_active,areas(id,name_ar,is_active)").order("name_ar");
     if (error) throw error;
     if (!ok()) return;
     box.innerHTML = `
-      <form id="cf" class="card" novalidate><h2>إضافة مدينة</h2>
-        <label>اسم المدينة<input name="name" required></label><button class="btn" type="submit">إضافة</button></form>
+      <form id="cf" class="card" novalidate><h2>إضافة محافظة</h2>
+        <label>اسم المحافظة<input name="name" required></label><button class="btn" type="submit">إضافة</button></form>
       ${cities.map((c) => `<div class="card">
         <strong>${esc(c.name_ar)}</strong> ${c.is_active ? "" : `<span class="badge off">موقوفة</span>`}
         <button class="ghost sm" data-togc="${c.id}" data-v="${!c.is_active}" type="button">${c.is_active ? "إيقاف" : "تفعيل"}</button>
         <div style="margin-top:8px">${(c.areas || []).map((a) => `<div class="rowx"><span>${esc(a.name_ar)} ${a.is_active ? "" : `<span class="badge off">موقوفة</span>`}</span>
           <button class="ghost sm" data-toga="${a.id}" data-v="${!a.is_active}" type="button">${a.is_active ? "إيقاف" : "تفعيل"}</button></div>`).join("")}</div>
-        <form class="sub-form" data-areaf="${c.id}"><input name="name" placeholder="اسم منطقة جديدة" required><button class="btn sm" type="submit">إضافة منطقة</button></form>
+        <form class="sub-form" data-areaf="${c.id}"><input name="name" placeholder="اسم مديرية جديدة" required><button class="btn sm" type="submit">إضافة مديرية</button></form>
       </div>`).join("")}`;
     box.querySelector("#cf").addEventListener("submit", async (e) => {
       e.preventDefault();
