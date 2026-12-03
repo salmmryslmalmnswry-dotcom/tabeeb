@@ -6,7 +6,7 @@ const FTYPE = { hospital: "مستشفى", clinic: "عيادة", dispensary: "م�
 const SUBSTATUS = { trial: "تجريبي", active: "نشط", expired: "منتهي", suspended: "معلّق", cancelled: "ملغى" };
 const TABS = [
   ["home", "الرئيسية"], ["hospitals", "المستشفيات"], ["plans", "الباقات"],
-  ["geo", "المحافظات"], ["specs", "التخصصات"], ["tickets", "الدعم"],
+  ["geo", "المحافظات"], ["specs", "التخصصات"], ["ads", "الإعلانات"], ["reviews", "التقييمات"], ["notify", "الإشعارات"], ["tickets", "الدعم"],
 ];
 
 function errMsg(e) {
@@ -17,6 +17,11 @@ function errMsg(e) {
     ["ACCOUNT_NOT_FOUND", "لم يُعثر على حساب بهذا الرقم أو البريد. يجب أن ينشئ حساباً في التطبيق أولاً."],
     ["ACCOUNT_ROLE_CONFLICT", "هذا الحساب له دور آخر ولا يمكن استخدامه مديراً."],
     ["PLAN_NOT_FOUND", "الباقة غير موجودة."],
+    ["AD_NOT_FOUND", "الإعلان غير موجود أو رُوجع مسبقاً."],
+    ["NOTE_REQUIRED", "اكتب السبب."],
+    ["INVALID_RANGE", "المدة غير صحيحة."],
+    ["REVIEW_NOT_FOUND", "التقييم غير موجود أو رُوجع مسبقاً."],
+    ["TITLE_REQUIRED", "اكتب عنوان الإشعار."],
     ["HOSPITAL_NOT_FOUND", "المنشأة غير موجودة."],
     ["INVALID_RANGE", "المدة غير صحيحة."],
     ["INVALID_AMOUNT", "المبلغ غير صحيح."],
@@ -58,7 +63,7 @@ export async function renderOwnerPanel(ctx, profile) {
     const box = app.querySelector("#tabc");
     box.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
     try {
-      await { home, hospitals, plans, geo, specs, tickets }[tab](box, ok);
+      await { home, hospitals, plans, geo, specs, ads, reviews, notify, tickets }[tab](box, ok);
     } catch {
       if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
     }
@@ -331,6 +336,89 @@ export async function renderOwnerPanel(ctx, profile) {
       const { error: er } = await sb.from("specialties").update({ is_active: b.dataset.v === "true" }).eq("id", b.dataset.tog);
       er ? toast(errMsg(er), false) : show();
     }));
+  }
+
+  // ================================================================ مراجعة الإعلانات
+  async function ads(box, ok) {
+    const KIND = { announcement: "إعلان", offer: "عرض طبي", new_doctor: "طبيب جديد", new_department: "قسم جديد", news: "خبر" };
+    const { data, error } = await sb.from("advertisements").select("*,hospitals(name_ar)").order("status", { ascending: true }).order("created_at", { ascending: false });
+    if (error) throw error;
+    if (!ok()) return;
+    const cls = { pending: "warn", approved: "ok", rejected: "off" };
+    const lbl = { pending: "قيد المراجعة", approved: "معتمد", rejected: "مرفوض" };
+    box.innerHTML = data.length ? data.map((a) => `<div class="card">
+        <strong>${esc(a.title)}</strong> <span class="badge ${cls[a.status]}">${lbl[a.status]}</span>
+        <small class="mut">${esc(a.hospitals?.name_ar || "")} · ${esc(KIND[a.kind] || a.kind)}</small>
+        ${a.body ? `<p class="info">${esc(a.body)}</p>` : ""}
+        ${a.status === "pending" ? `<div class="acts"><button class="btn sm" data-ap="${esc(a.id)}" type="button">اعتماد</button>
+          <button class="ghost sm" data-rj="${esc(a.id)}" type="button">رفض</button></div>`
+          : a.status === "approved" ? `<div class="acts"><button class="ghost sm" data-rt="${esc(a.id)}" type="button">سحب الاعتماد</button></div>` : ""}
+      </div>`).join("") : `<div class="card empty"><p>لا توجد إعلانات.</p></div>`;
+    box.querySelectorAll("[data-ap]").forEach((b) => b.addEventListener("click", async () => {
+      const days = prompt("مدة عرض الإعلان بالأيام:", "30");
+      if (days === null) return;
+      const { error: er } = await sb.rpc("owner_review_ad", { p_ad_id: b.dataset.ap, p_approve: true, p_days: Number(days) || 30, p_price: 0, p_sort_order: 0, p_note: null });
+      er ? toast(errMsg(er), false) : (toast("تم الاعتماد"), show());
+    }));
+    box.querySelectorAll("[data-rj]").forEach((b) => b.addEventListener("click", async () => {
+      const note = prompt("سبب الرفض؟");
+      if (!note || !note.trim()) return;
+      const { error: er } = await sb.rpc("owner_review_ad", { p_ad_id: b.dataset.rj, p_approve: false, p_note: note.trim() });
+      er ? toast(errMsg(er), false) : (toast("تم الرفض"), show());
+    }));
+    box.querySelectorAll("[data-rt]").forEach((b) => b.addEventListener("click", async () => {
+      const note = prompt("سبب سحب الاعتماد؟");
+      if (!note || !note.trim()) return;
+      const { error: er } = await sb.rpc("owner_retract_ad", { p_ad_id: b.dataset.rt, p_note: note.trim() });
+      er ? toast(errMsg(er), false) : (toast("تم السحب"), show());
+    }));
+  }
+
+  // ================================================================ مراجعة التقييمات
+  async function reviews(box, ok) {
+    const { data, error } = await sb.from("reviews").select("id,rating,comment,status,hospitals(name_ar),doctors(full_name)")
+      .order("status", { ascending: true }).order("created_at", { ascending: false }).limit(200);
+    if (error) throw error;
+    if (!ok()) return;
+    box.innerHTML = data.length ? data.map((r) => `<div class="card">
+        <span>${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</span>
+        <span class="badge ${r.status === "pending" ? "warn" : r.status === "approved" ? "ok" : "off"}">${r.status === "pending" ? "قيد المراجعة" : r.status === "approved" ? "معتمد" : "مرفوض"}</span>
+        <small class="mut">${esc(r.hospitals?.name_ar || "")}${r.doctors ? " · " + esc(r.doctors.full_name) : ""}</small>
+        ${r.comment ? `<p class="info">${esc(r.comment)}</p>` : ""}
+        ${r.status === "pending" ? `<div class="acts"><button class="btn sm" data-ap="${esc(r.id)}" type="button">اعتماد</button>
+          <button class="ghost sm" data-rj="${esc(r.id)}" type="button">رفض</button></div>` : ""}
+      </div>`).join("") : `<div class="card empty"><p>لا توجد تقييمات.</p></div>`;
+    box.querySelectorAll("[data-ap],[data-rj]").forEach((b) => b.addEventListener("click", async () => {
+      const approve = !!b.dataset.ap;
+      const { error: er } = await sb.rpc("owner_review_review", { p_review_id: b.dataset.ap || b.dataset.rj, p_approve: approve });
+      er ? toast(errMsg(er), false) : (toast(approve ? "تم الاعتماد" : "تم الرفض"), show());
+    }));
+  }
+
+  // ================================================================ الإشعارات العامة
+  async function notify(box) {
+    box.innerHTML = `<form id="nf" class="card" novalidate>
+      <h2>إرسال إشعار عام</h2>
+      <label>الفئة المستهدفة<select name="aud">
+        <option value="patients">المرضى</option>
+        <option value="hospital_admins">مديرو المنشآت</option>
+        <option value="all">الجميع</option></select></label>
+      <label>العنوان<input name="title" required></label>
+      <label>النص<textarea name="body" rows="3"></textarea></label>
+      <p class="msg" id="nmsg" role="alert"></p>
+      <button class="btn" type="submit">إرسال</button></form>`;
+    box.querySelector("#nf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const x = Object.fromEntries(new FormData(e.target));
+      const msg = box.querySelector("#nmsg");
+      if ((x.title || "").trim().length < 2) return (msg.textContent = "اكتب عنوان الإشعار.");
+      if (!confirm("إرسال هذا الإشعار لكل المستخدمين في هذه الفئة؟")) return;
+      msg.textContent = "";
+      const { data, error: er } = await sb.rpc("owner_broadcast_notification", { p_title: x.title.trim(), p_body: x.body?.trim() || null, p_audience: x.aud });
+      if (er) return (msg.textContent = errMsg(er));
+      toast(`تم الإرسال إلى ${data} مستخدم`);
+      e.target.reset();
+    });
   }
 
   // ================================================================ الدعم الفني

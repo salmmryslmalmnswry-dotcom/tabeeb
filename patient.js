@@ -262,14 +262,18 @@ export async function renderPatient(ctx, profile) {
   }
 
   async function appts(box, ok) {
-    const { data, error } = await sb
-      .from("appointments")
-      .select("id,booking_number,appointment_date,appointment_time,status,doctor_id,doctors(full_name,specialties(name_ar)),hospitals(name_ar,slug)")
-      .order("appointment_date", { ascending: false })
-      .order("appointment_time", { ascending: false })
-      .limit(60);
-    if (error) throw error;
+    const [ap, rv] = await Promise.all([
+      sb.from("appointments")
+        .select("id,booking_number,appointment_date,appointment_time,status,doctor_id,hospital_id,doctors(full_name,specialties(name_ar)),hospitals(name_ar,slug)")
+        .order("appointment_date", { ascending: false })
+        .order("appointment_time", { ascending: false })
+        .limit(60),
+      sb.from("reviews").select("appointment_id").eq("patient_id", profile.id).limit(500),
+    ]);
+    if (ap.error) throw ap.error;
     if (!ok()) return;
+    const data = ap.data;
+    const reviewed = new Set((rv.data || []).map((r) => r.appointment_id));
 
     const today = iso(new Date());
     const live = ["confirmed", "checked_in", "in_consultation"];
@@ -285,6 +289,7 @@ export async function renderPatient(ctx, profile) {
         <p class="info">رقم الحجز: <b dir="ltr">${esc(a.booking_number)}</b> <span class="badge ${cls}">${label}</span></p>
         ${["checked_in", "in_consultation"].includes(a.status) ? `<div class="qs" data-qs="${esc(a.id)}"></div>` : ""}
         <div class="qrbox" data-qrbox="${esc(a.id)}"></div>
+        ${a.status === "completed" && !reviewed.has(a.id) ? `<div class="rev" data-rev="${esc(a.id)}" data-hid="${esc(a.hospital_id)}" data-did="${esc(a.doctor_id)}"></div>` : ""}
         ${a.status === "confirmed" ? `<div class="acts">
           <button class="ghost sm" data-qr="${esc(a.id)}" type="button">عرض رمز QR</button>
           <a class="ghost sm" href="#/book/${esc(a.doctor_id)}/${esc(a.id)}">إعادة جدولة</a>
@@ -297,6 +302,26 @@ export async function renderPatient(ctx, profile) {
       ${upcoming.length ? upcoming.map(card).join("") : `<div class="card empty"><p>لا توجد حجوزات قادمة.</p><a class="switch" href="#/">ابحث عن طبيب واحجز</a></div>`}
       ${past.length ? `<h2 class="sec">السابقة</h2>${past.map(card).join("")}` : ""}`;
 
+    box.querySelectorAll("[data-rev]").forEach((el) => {
+      el.innerHTML = `<button class="ghost sm" type="button">أضف تقييماً</button>`;
+      el.querySelector("button").addEventListener("click", () => {
+        el.innerHTML = `<form class="rf" novalidate>
+          <label>تقييمك<select name="rating">${[5,4,3,2,1].map((n) => `<option value="${n}">${"★".repeat(n)}${"☆".repeat(5-n)}</option>`).join("")}</select></label>
+          <input name="comment" placeholder="تعليق (اختياري)">
+          <button class="btn sm" type="submit">إرسال</button></form>`;
+        el.querySelector(".rf").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const x = Object.fromEntries(new FormData(e.target));
+          const { error: er } = await sb.from("reviews").insert({
+            hospital_id: el.dataset.hid, doctor_id: el.dataset.did || null, patient_id: profile.id,
+            appointment_id: el.dataset.rev, rating: Number(x.rating), comment: x.comment?.trim() || null,
+          });
+          if (er) return toast("تعذر إرسال التقييم.", false);
+          toast("شكراً، سيُنشر تقييمك بعد المراجعة");
+          el.innerHTML = `<p class="mut">تم إرسال تقييمك.</p>`;
+        });
+      });
+    });
     box.querySelectorAll("[data-qr]").forEach((b) =>
       b.addEventListener("click", async () => {
         b.disabled = true;

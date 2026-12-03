@@ -22,6 +22,7 @@ const TABS = [
   ["doctors", "الأطباء"],
   ["shifts", "النوبات"],
   ["appts", "الحجوزات"],
+  ["ads", "الإعلانات"],
   ["reception", "الاستقبال"],
   ["staff", "الموظفون"],
   ["settings", "الإعدادات"],
@@ -39,6 +40,7 @@ function errMsg(e) {
   if (m.includes("ACCOUNT_ROLE_CONFLICT")) return "هذا الحساب له دور آخر ولا يمكن ربطه.";
   if (m.includes("ALREADY_LINKED")) return "هذا الحساب مرتبط بطبيب آخر في منشأتك.";
   if (m.includes("INVALID_STATUS")) return "لا يمكن تنفيذ هذا الإجراء على حالة الحجز الحالية.";
+  if (m.includes("NO_ACTIVE_SUBSCRIPTION")) return "لا يوجد اشتراك ساري لمنشأتك.";
   if (m.includes("duplicate")) return "هذا السجل موجود مسبقاً.";
   if (m.includes("check constraint")) return "قيمة غير صالحة. راجع الحقول.";
   return "تعذر تنفيذ العملية. حاول مرة أخرى.";
@@ -117,7 +119,7 @@ export async function renderHospitalAdmin(ctx, profile) {
     const box = app.querySelector("#tabc");
     box.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
     try {
-      await { home, doctors, shifts, appts, reception, staff, settings, sub }[tab](box, ok);
+      await { home, doctors, shifts, appts, ads, reception, staff, settings, sub }[tab](box, ok);
     } catch (e) {
       if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
     }
@@ -447,6 +449,49 @@ export async function renderHospitalAdmin(ctx, profile) {
       run();
     });
     run();
+  }
+
+  // ------------------------------------------------------------------ الإعلانات
+  async function ads(box, ok) {
+    const KIND = { announcement: "إعلان", offer: "عرض طبي", new_doctor: "طبيب جديد", new_department: "قسم جديد", news: "خبر" };
+    const AST = { pending: ["قيد المراجعة", "warn"], approved: ["معتمد", "ok"], rejected: ["مرفوض", "off"] };
+    const { data, error } = await sb.from("advertisements").select("*").eq("hospital_id", h.id).order("created_at", { ascending: false });
+    if (error) throw error;
+    if (!ok()) return;
+    box.innerHTML = `
+      <form id="adf" class="card" novalidate><h2>إعلان جديد</h2>
+        <label>النوع<select name="kind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
+        <label>العنوان<input name="title" required></label>
+        <label>النص<textarea name="body" rows="3"></textarea></label>
+        <p class="msg" id="admsg" role="alert"></p>
+        <button class="btn" type="submit">إرسال للمراجعة</button></form>
+      <div style="margin-top:12px">${data.length ? data.map((a) => {
+        const [l, cls] = AST[a.status] || [a.status, "off"];
+        return `<div class="card"><strong>${esc(a.title)}</strong> <span class="badge ${cls}">${l}</span>
+          <small class="mut">${esc(KIND[a.kind] || a.kind)}</small>
+          ${a.body ? `<p class="info">${esc(a.body)}</p>` : ""}
+          ${a.status === "rejected" && a.review_note ? `<p class="info">سبب الرفض: ${esc(a.review_note)}</p>` : ""}
+          ${a.status === "approved" ? `<p class="mut">ينتهي: ${esc(new Date(a.ends_at).toLocaleDateString("ar"))}</p>` : ""}
+          ${a.status === "pending" ? `<button class="ghost sm" data-del="${esc(a.id)}" type="button">سحب الطلب</button>` : ""}</div>`;
+      }).join("") : `<div class="card empty"><p>لا توجد إعلانات بعد.</p></div>`}</div>`;
+    box.querySelector("#adf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const x = Object.fromEntries(new FormData(e.target));
+      const msg = box.querySelector("#admsg");
+      if ((x.title || "").trim().length < 2) return (msg.textContent = "اكتب عنوان الإعلان.");
+      msg.textContent = "";
+      const { error: er } = await sb.from("advertisements").insert({
+        hospital_id: h.id, kind: x.kind, title: x.title.trim(), body: x.body?.trim() || null,
+      });
+      if (er) return (msg.textContent = errMsg(er));
+      toast("أُرسل الإعلان للمراجعة");
+      show();
+    });
+    box.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("سحب طلب هذا الإعلان؟")) return;
+      const { error: er } = await sb.from("advertisements").delete().eq("id", b.dataset.del);
+      er ? toast(errMsg(er), false) : (toast("تم السحب"), show());
+    }));
   }
 
   // ------------------------------------------------------------------ الاستقبال والطوابير

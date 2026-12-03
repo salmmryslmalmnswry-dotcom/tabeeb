@@ -198,3 +198,7 @@ a.ghost { text-decoration: none; display: inline-block; }
 
 /* ===== المرحلة 8: لوحة المالك ===== */
 .banner a { color: #8a5a00; font-weight: 700; text-decoration: underline; }
+
+/* ===== المرحلة 9: الإعلانات والتقييمات والإشعارات ===== */
+.rf { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.rf select, .rf input { width: auto; flex: 1; min-width: 120px; margin: 0; }
