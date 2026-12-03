@@ -25,6 +25,15 @@ const DOC_SELECT = "id,full_name,photo_url,consultation_fee,specialties(name_ar)
 // حالة التصفية تبقى بين الصفحات
 export const filters = { tab: "doctors", q: "", city: "", spec: "" };
 
+// تخزين مؤقت للمراجع شبه الثابتة (تخصصات، محافظات) طوال الجلسة، لتقليل الاستعلامات المكررة
+const refCache = {};
+async function cachedRef(sb, key, table, cols) {
+  if (refCache[key]) return refCache[key];
+  const data = await must(sb.from(table).select(cols).eq("is_active", true).order(key === "specs" ? "sort_order" : "name_ar"));
+  refCache[key] = data;
+  return data;
+}
+
 async function must(p) {
   const { data, error } = await p;
   if (error) throw error;
@@ -91,11 +100,20 @@ async function statusMap(sb, ids) {
   return Object.fromEntries(rows.map((r) => [r.doctor_id, r.status]));
 }
 
-async function doctorsByStatus(sb, status, limit = 8) {
-  const st = await must(sb.from("doctors_public_status").select("doctor_id").eq("status", status).limit(limit));
-  if (!st.length) return [];
-  const docs = await must(sb.from("doctors").select(DOC_SELECT).in("id", st.map((s) => s.doctor_id)));
-  return docs.map((d) => ({ d, status }));
+// يجلب عدة حالات في استعلام واحد بدل استعلام لكل حالة (أسرع على الشبكات البطيئة)
+async function doctorsByStatuses(sb, statuses, limitEach = 8) {
+  const rows = await must(
+    sb.from("doctors_public_status").select("doctor_id,status").in("status", statuses).limit(limitEach * statuses.length * 2)
+  );
+  const byStatus = {};
+  statuses.forEach((s) => (byStatus[s] = rows.filter((r) => r.status === s).slice(0, limitEach)));
+  const ids = [...new Set(Object.values(byStatus).flat().map((r) => r.doctor_id))];
+  if (!ids.length) return Object.fromEntries(statuses.map((s) => [s, []]));
+  const docs = await must(sb.from("doctors").select(DOC_SELECT).in("id", ids));
+  const docMap = new Map(docs.map((d) => [d.id, d]));
+  const out = {};
+  statuses.forEach((s) => (out[s] = byStatus[s].map((r) => ({ d: docMap.get(r.doctor_id), status: s })).filter((x) => x.d)));
+  return out;
 }
 
 const publicAds = (sb, extra) => {
@@ -134,17 +152,18 @@ export async function renderHome(ctx) {
   const { sb, stale } = ctx;
   shell(ctx, `<p class="loading">جارٍ التحميل…</p>`);
   try {
-    const [specs, cities, featured, ads, duty, avail] = await Promise.all([
-      must(sb.from("specialties").select("id,name_ar").eq("is_active", true).order("sort_order")),
-      must(sb.from("cities").select("id,name_ar").eq("is_active", true).order("name_ar")),
+    const [specs, cities, featured, ads, grouped] = await Promise.all([
+      cachedRef(sb, "specs", "specialties", "id,name_ar"),
+      cachedRef(sb, "cities", "cities", "id,name_ar"),
       must(
         sb.from("hospitals").select("id,slug,name_ar,facility_type,logo_url,is_featured,cities(name_ar),areas(name_ar)")
           .eq("status", "active").eq("is_featured", true).limit(8)
       ),
       publicAds(sb),
-      doctorsByStatus(sb, "on_duty_now"),
-      doctorsByStatus(sb, "available"),
+      doctorsByStatuses(sb, ["on_duty_now", "available"], 8),
     ]);
+    const duty = grouped.on_duty_now || [];
+    const avail = grouped.available || [];
     if (stale()) return;
 
     const cityOpts = cities.map((c) => `<option value="${c.id}">${esc(c.name_ar)}</option>`).join("");
@@ -204,8 +223,8 @@ export async function renderSearch(ctx) {
   shell(ctx, `<p class="loading">جارٍ التحميل…</p>`);
   try {
     const [specs, cities] = await Promise.all([
-      must(sb.from("specialties").select("id,name_ar").eq("is_active", true).order("sort_order")),
-      must(sb.from("cities").select("id,name_ar").eq("is_active", true).order("name_ar")),
+      cachedRef(sb, "specs", "specialties", "id,name_ar"),
+      cachedRef(sb, "cities", "cities", "id,name_ar"),
     ]);
     if (stale()) return;
 

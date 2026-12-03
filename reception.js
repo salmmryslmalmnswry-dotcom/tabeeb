@@ -31,6 +31,8 @@ function toast(text, ok = true) {
   setTimeout(() => d.remove(), 2800);
 }
 
+import { queueCheckin, listQueue, flushQueue } from "./idb.js";
+
 function loadScript(src) {
   return new Promise((resolve, reject) => {
     const s = document.createElement("script");
@@ -147,13 +149,25 @@ export function mountReception(ctx, box, h) {
     if (busy) return;
     busy = true;
     res.innerHTML = `<p class="loading">جارٍ التحقق…</p>`;
+    const op = crypto.randomUUID();
     const { data, error } = await sb.rpc("check_in", {
       p_token: args.token ?? null,
       p_booking_number: args.booking ?? null,
-      p_client_op_id: crypto.randomUUID(),
+      p_client_op_id: op,
       p_checked_in_at: null,
     });
     busy = false;
+    if (error && String(error.message || "").includes("Failed to fetch")) {
+      // لا يوجد إنترنت الآن: نحفظ محلياً ونعتمد على المزامنة التلقائية لاحقاً (لا تأكيد حجز جديد هنا، فقط تسجيل حضور حجز قائم)
+      await queueCheckin({
+        client_op_id: op, token: args.token ?? null, booking_number: args.booking ?? null,
+        queued_at: new Date().toISOString(), status: "pending",
+      });
+      res.innerHTML = `<div class="card note"><h2>⏳ تم الحفظ محلياً</h2>
+        <p>أنت غير متصل بالإنترنت الآن. سيُسجَّل حضور هذا المريض تلقائياً عند عودة الاتصال.</p></div>`;
+      renderQueueBadge();
+      return true;
+    }
     if (error) {
       res.innerHTML = `<div class="card badc"><h2>تعذر التسجيل</h2><p>${esc(errMsg(error))}</p></div>`;
       return false;
@@ -171,8 +185,29 @@ export function mountReception(ctx, box, h) {
     return true;
   }
 
+  async function renderQueueBadge() {
+    const el = box.querySelector("#qbadge");
+    if (!el) return;
+    const items = await listQueue();
+    const pending = items.filter((x) => x.status !== "failed").length;
+    const failed = items.filter((x) => x.status === "failed").length;
+    if (!pending && !failed) {
+      el.innerHTML = "";
+      return;
+    }
+    el.innerHTML = `<div class="banner">
+      ${pending ? `⏳ ${pending} عملية حضور بانتظار المزامنة` : ""}${failed ? ` · ⚠ ${failed} فشلت مزامنتها` : ""}
+      <button class="ghost sm" id="syncnow" type="button">مزامنة الآن</button></div>`;
+    el.querySelector("#syncnow").addEventListener("click", async () => {
+      const n = await flushQueue(sb);
+      toast(n ? `تمت مزامنة ${n} عملية` : "لا يوجد اتصال، أو لا جديد للمزامنة", !!n);
+      renderQueueBadge();
+    });
+  }
+
   function viewCheckin(rc) {
     rc.innerHTML = `
+      <div id="qbadge"></div>
       <section class="card"><h2>مسح رمز QR</h2>
         <div id="cam"></div>
         <button class="btn" id="scan" type="button">فتح الكاميرا</button></section>
@@ -181,6 +216,7 @@ export function mountReception(ctx, box, h) {
           <label>رقم الحجز<input name="bn" dir="ltr" placeholder="TB-100001" autocapitalize="characters" autocomplete="off"></label>
           <button class="btn" type="submit">تسجيل الحضور</button></form></section>
       <div id="cres"></div>`;
+    renderQueueBadge();
     const res = rc.querySelector("#cres");
     const cam = rc.querySelector("#cam");
     const scanBtn = rc.querySelector("#scan");

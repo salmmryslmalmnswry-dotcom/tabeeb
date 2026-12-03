@@ -298,9 +298,11 @@ export async function renderPatient(ctx, profile) {
     };
 
     box.innerHTML = `
+      ${offline ? `<div class="banner">أنت غير متصل بالإنترنت. هذه آخر نسخة محفوظة من حجوزاتك وقد تكون قديمة.</div>` : ""}
       <h2 class="sec">القادمة</h2>
       ${upcoming.length ? upcoming.map(card).join("") : `<div class="card empty"><p>لا توجد حجوزات قادمة.</p><a class="switch" href="#/">ابحث عن طبيب واحجز</a></div>`}
       ${past.length ? `<h2 class="sec">السابقة</h2>${past.map(card).join("")}` : ""}`;
+    if (offline) return; // لا أزرار تفاعلية على بيانات غير محدّثة (إلغاء/حجز يحتاجان اتصالاً حقيقياً)
 
     box.querySelectorAll("[data-rev]").forEach((el) => {
       el.innerHTML = `<button class="ghost sm" type="button">أضف تقييماً</button>`;

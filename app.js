@@ -7,6 +7,7 @@ import { renderHospitalAdmin } from "./hospital.js";
 import { renderBook, renderPatient } from "./patient.js";
 import { renderReceptionPanel, renderDisplay } from "./reception.js";
 import { renderOwnerPanel } from "./owner.js";
+import { flushQueue } from "./idb.js";
 
 const app = document.getElementById("app");
 
@@ -304,3 +305,34 @@ sb.auth.onAuthStateChange((event) => {
   if (event === "SIGNED_IN" || event === "SIGNED_OUT") route();
 });
 route();
+
+// ===================== المرحلة 10: PWA والعمل دون إنترنت =====================
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+}
+
+// شريط ثابت يُعلم المستخدم أن البيانات قد تكون قديمة أثناء انقطاع الإنترنت
+const offlineBar = document.createElement("div");
+offlineBar.className = "offlinebar";
+offlineBar.textContent = "أنت غير متصل بالإنترنت. البيانات المعروضة قد تكون قديمة.";
+document.body.appendChild(offlineBar);
+function syncOnlineState() {
+  offlineBar.style.display = navigator.onLine ? "none" : "block";
+}
+window.addEventListener("online", () => {
+  syncOnlineState();
+  flushQueue(sb).then((n) => n && toastGlobal(`تمت مزامنة ${n} عملية حضور كانت محفوظة محلياً`));
+});
+window.addEventListener("offline", syncOnlineState);
+syncOnlineState();
+
+function toastGlobal(text) {
+  const d = document.createElement("div");
+  d.className = "toast";
+  d.textContent = text;
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 3200);
+}
+
+// محاولة مزامنة أي عمليات حضور معلّقة من زيارة سابقة، فور فتح التطبيق (إن كان متصلاً)
+if (navigator.onLine) flushQueue(sb).then((n) => n && toastGlobal(`تمت مزامنة ${n} عملية حضور كانت محفوظة محلياً`));

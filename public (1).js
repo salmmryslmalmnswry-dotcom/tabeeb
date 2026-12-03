@@ -1,0 +1,455 @@
+// TABEEB | المرحلة 3: الصفحات العامة (تعمل بدون تسجيل دخول).
+// القراءة تتم بصلاحية الزائر (anon) وتحكمها سياسات RLS في قاعدة البيانات.
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safeUrl = (u) => (typeof u === "string" && /^https:\/\//i.test(u) ? u : "");
+const hhmm = (t) => String(t || "").slice(0, 5);
+const clean = (s) => String(s || "").replace(/[%_\\,()]/g, " ").trim();
+
+const DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const SHIFT = { morning: "صباحية", evening: "مسائية", night: "ليلية", custom: "مخصصة" };
+const KIND = { announcement: "إعلان", offer: "عرض طبي", new_doctor: "طبيب جديد", new_department: "قسم جديد", news: "خبر", featured: "مميز" };
+const FTYPE = { hospital: "مستشفى", clinic: "عيادة", dispensary: "مستوصف" };
+const STATUS = {
+  on_duty_now: ["مناوب الآن", "ok"],
+  available: ["متاح للحجز", "ok"],
+  daily_full: ["اكتمل العدد اليومي", "warn"],
+  on_leave: ["في إجازة", "off"],
+  booking_paused: ["الحجز متوقف مؤقتاً", "off"],
+  unavailable: ["غير متاح حالياً", "off"],
+};
+const STATUS_ORDER = ["on_duty_now", "available", "daily_full", "booking_paused", "on_leave", "unavailable"];
+
+const DOC_SELECT = "id,full_name,photo_url,consultation_fee,specialties(name_ar),hospitals(slug,name_ar)";
+
+// حالة التصفية تبقى بين الصفحات
+export const filters = { tab: "doctors", q: "", city: "", spec: "" };
+
+// تخزين مؤقت للمراجع شبه الثابتة (تخصصات، محافظات) طوال الجلسة، لتقليل الاستعلامات المكررة
+const refCache = {};
+async function cachedRef(sb, key, table, cols) {
+  if (refCache[key]) return refCache[key];
+  const data = await must(sb.from(table).select(cols).eq("is_active", true).order(key === "specs" ? "sort_order" : "name_ar"));
+  refCache[key] = data;
+  return data;
+}
+
+async function must(p) {
+  const { data, error } = await p;
+  if (error) throw error;
+  return data || [];
+}
+
+function header(ctx) {
+  return `<header class="top">
+    <a class="brand" href="#/">TABEEB | طبيب</a>
+    <nav>${ctx.session ? `<a class="navlink" href="#/app">حسابي</a>` : `<a class="navlink" href="#/login">دخول</a>`}</nav>
+  </header>`;
+}
+
+function shell(ctx, inner) {
+  ctx.app.innerHTML = header(ctx) + `<main class="wrap">${inner}</main>`;
+}
+
+function fail(ctx) {
+  shell(ctx, `<div class="card empty"><p>تعذر تحميل البيانات. تحقق من الاتصال ثم أعد المحاولة.</p>
+    <button class="ghost reload" type="button">إعادة المحاولة</button></div>`);
+  ctx.app.querySelector(".reload")?.addEventListener("click", () => location.reload());
+}
+
+function notFound(ctx, what) {
+  shell(ctx, `<div class="card empty"><p>${esc(what)} غير موجود أو غير متاح.</p><a class="switch" href="#/">العودة للرئيسية</a></div>`);
+}
+
+const avatar = (url, name, cls = "") => {
+  const u = safeUrl(url);
+  return u
+    ? `<img class="av ${cls}" src="${esc(u)}" alt="" loading="lazy">`
+    : `<div class="av ${cls}">${esc(String(name || "؟").trim().charAt(0))}</div>`;
+};
+
+const badge = (status) => {
+  const [label, cls] = STATUS[status] || STATUS.unavailable;
+  return `<span class="badge ${cls}">${label}</span>`;
+};
+
+const fee = (v) => (v == null ? "" : `<span class="fee">${Number(v)} $</span>`);
+
+function doctorCard(d, status) {
+  const h = d.hospitals || {};
+  const sp = d.specialties || {};
+  return `<a class="dcard" href="#/doctors/${esc(d.id)}">
+    ${avatar(d.photo_url, d.full_name)}
+    <div class="grow"><strong>${esc(d.full_name)}</strong>
+      <small>${esc(sp.name_ar || "")}${h.name_ar ? " · " + esc(h.name_ar) : ""}</small>
+      ${badge(status)}</div>${fee(d.consultation_fee)}</a>`;
+}
+
+function hospitalCard(h) {
+  const place = [h.cities?.name_ar, h.areas?.name_ar].filter(Boolean).join("، ");
+  return `<a class="dcard" href="#/hospitals/${esc(h.slug)}">
+    ${avatar(h.logo_url, h.name_ar, "sq")}
+    <div class="grow"><strong>${esc(h.name_ar)}</strong>
+      <small>${esc(FTYPE[h.facility_type] || "")}${place ? " · " + esc(place) : ""}</small>
+      ${h.is_featured ? `<span class="badge ok">مميز</span>` : ""}</div></a>`;
+}
+
+async function statusMap(sb, ids) {
+  if (!ids.length) return {};
+  const rows = await must(sb.from("doctors_public_status").select("doctor_id,status").in("doctor_id", ids));
+  return Object.fromEntries(rows.map((r) => [r.doctor_id, r.status]));
+}
+
+// يجلب عدة حالات في استعلام واحد بدل استعلام لكل حالة (أسرع على الشبكات البطيئة)
+async function doctorsByStatuses(sb, statuses, limitEach = 8) {
+  const rows = await must(
+    sb.from("doctors_public_status").select("doctor_id,status").in("status", statuses).limit(limitEach * statuses.length * 2)
+  );
+  const byStatus = {};
+  statuses.forEach((s) => (byStatus[s] = rows.filter((r) => r.status === s).slice(0, limitEach)));
+  const ids = [...new Set(Object.values(byStatus).flat().map((r) => r.doctor_id))];
+  if (!ids.length) return Object.fromEntries(statuses.map((s) => [s, []]));
+  const docs = await must(sb.from("doctors").select(DOC_SELECT).in("id", ids));
+  const docMap = new Map(docs.map((d) => [d.id, d]));
+  const out = {};
+  statuses.forEach((s) => (out[s] = byStatus[s].map((r) => ({ d: docMap.get(r.doctor_id), status: s })).filter((x) => x.d)));
+  return out;
+}
+
+const publicAds = (sb, extra) => {
+  const now = new Date().toISOString();
+  let q = sb
+    .from("advertisements")
+    .select("id,title,body,image_url,kind,hospitals(name_ar,slug)")
+    .eq("status", "approved")
+    .lte("starts_at", now)
+    .gte("ends_at", now)
+    .order("sort_order", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(6);
+  if (extra) q = extra(q);
+  return must(q);
+};
+
+function adCard(a) {
+  const img = safeUrl(a.image_url);
+  const h = a.hospitals;
+  return `<article class="ad">
+    ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}
+    <span class="pill">${esc(KIND[a.kind] || "إعلان")}</span>
+    <strong>${esc(a.title)}</strong>
+    ${a.body ? `<p>${esc(a.body)}</p>` : ""}
+    ${h ? `<a class="small" href="#/hospitals/${esc(h.slug)}">${esc(h.name_ar)}</a>` : ""}
+  </article>`;
+}
+
+const section = (title, html) => (html ? `<h2 class="sec">${title}</h2>${html}` : "");
+
+// =====================================================================
+// الرئيسية
+// =====================================================================
+export async function renderHome(ctx) {
+  const { sb, stale } = ctx;
+  shell(ctx, `<p class="loading">جارٍ التحميل…</p>`);
+  try {
+    const [specs, cities, featured, ads, grouped] = await Promise.all([
+      cachedRef(sb, "specs", "specialties", "id,name_ar"),
+      cachedRef(sb, "cities", "cities", "id,name_ar"),
+      must(
+        sb.from("hospitals").select("id,slug,name_ar,facility_type,logo_url,is_featured,cities(name_ar),areas(name_ar)")
+          .eq("status", "active").eq("is_featured", true).limit(8)
+      ),
+      publicAds(sb),
+      doctorsByStatuses(sb, ["on_duty_now", "available"], 8),
+    ]);
+    const duty = grouped.on_duty_now || [];
+    const avail = grouped.available || [];
+    if (stale()) return;
+
+    const cityOpts = cities.map((c) => `<option value="${c.id}">${esc(c.name_ar)}</option>`).join("");
+    const chips = specs.map((s) => `<a class="chip" href="#/search" data-spec="${s.id}">${esc(s.name_ar)}</a>`).join("");
+    const list = (arr) => `<div class="list">${arr.join("")}</div>`;
+
+    const body =
+      section("المستشفيات والعيادات المميزة", featured.length ? list(featured.map(hospitalCard)) : "") +
+      section("الأطباء المناوبون الآن", duty.length ? list(duty.map((x) => doctorCard(x.d, x.status))) : "") +
+      section("متاحون للحجز", avail.length ? list(avail.map((x) => doctorCard(x.d, x.status))) : "") +
+      section("الإعلانات والعروض الطبية", ads.length ? `<div class="ads">${ads.map(adCard).join("")}</div>` : "");
+
+    shell(
+      ctx,
+      `<section class="hero2">
+        <h1>كل الأطباء والمستشفيات... في مكان واحد</h1>
+        <form id="hs">
+          <input name="q" placeholder="ابحث عن طبيب أو مستشفى" autocomplete="off">
+          <select name="city"><option value="">كل المحافظات</option>${cityOpts}</select>
+          <div class="row2">
+            <button class="btn" name="tab" value="doctors">بحث عن طبيب</button>
+            <button class="btn alt" name="tab" value="hospitals">بحث عن مستشفى</button>
+          </div>
+        </form>
+      </section>
+      ${section("التخصصات الطبية", `<div class="chips">${chips}</div>`)}
+      ${body || `<div class="card empty"><p>لا توجد منشآت منشورة بعد. تابعنا قريباً.</p></div>`}`
+    );
+
+    const f = ctx.app.querySelector("#hs");
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const v = Object.fromEntries(new FormData(f));
+      filters.q = v.q || "";
+      filters.city = v.city || "";
+      filters.spec = "";
+      filters.tab = e.submitter?.value === "hospitals" ? "hospitals" : "doctors";
+      location.hash = "#/search";
+    });
+    ctx.app.querySelectorAll(".chip").forEach((a) =>
+      a.addEventListener("click", () => {
+        filters.spec = a.dataset.spec;
+        filters.q = "";
+        filters.tab = "doctors";
+      })
+    );
+  } catch {
+    if (!stale()) fail(ctx);
+  }
+}
+
+// =====================================================================
+// البحث والتصفية
+// =====================================================================
+export async function renderSearch(ctx) {
+  const { sb, stale } = ctx;
+  shell(ctx, `<p class="loading">جارٍ التحميل…</p>`);
+  try {
+    const [specs, cities] = await Promise.all([
+      cachedRef(sb, "specs", "specialties", "id,name_ar"),
+      cachedRef(sb, "cities", "cities", "id,name_ar"),
+    ]);
+    if (stale()) return;
+
+    const opts = (arr, sel) =>
+      arr.map((x) => `<option value="${x.id}" ${String(x.id) === String(sel) ? "selected" : ""}>${esc(x.name_ar)}</option>`).join("");
+
+    shell(
+      ctx,
+      `<div class="tabs">
+        <button type="button" class="tab" data-tab="doctors">أطباء</button>
+        <button type="button" class="tab" data-tab="hospitals">مستشفيات</button>
+      </div>
+      <form id="sf" class="filters" novalidate>
+        <input name="q" value="${esc(filters.q)}" placeholder="الاسم" autocomplete="off">
+        <select name="city"><option value="">كل المحافظات</option>${opts(cities, filters.city)}</select>
+        <select name="spec"><option value="">كل التخصصات</option>${opts(specs, filters.spec)}</select>
+      </form>
+      <div id="res"></div>`
+    );
+
+    const f = ctx.app.querySelector("#sf");
+    const res = ctx.app.querySelector("#res");
+    const tabs = ctx.app.querySelectorAll(".tab");
+    let seq = 0;
+
+    const sync = () => {
+      tabs.forEach((t) => t.classList.toggle("on", t.dataset.tab === filters.tab));
+      f.elements.spec.hidden = filters.tab !== "doctors";
+    };
+
+    const run = async () => {
+      const my = ++seq;
+      res.innerHTML = `<p class="loading">جارٍ البحث…</p>`;
+      try {
+        const html = filters.tab === "doctors" ? await doctorResults(sb) : await hospitalResults(sb);
+        if (my === seq && !stale()) res.innerHTML = html;
+      } catch {
+        if (my === seq && !stale()) res.innerHTML = `<div class="card empty"><p>تعذر تحميل النتائج.</p></div>`;
+      }
+    };
+
+    const read = () => {
+      filters.q = f.elements.q.value;
+      filters.city = f.elements.city.value;
+      filters.spec = f.elements.spec.value;
+    };
+    let timer;
+    f.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        read();
+        run();
+      }, 300);
+    });
+    f.addEventListener("submit", (e) => e.preventDefault());
+    tabs.forEach((t) =>
+      t.addEventListener("click", () => {
+        filters.tab = t.dataset.tab;
+        sync();
+        run();
+      })
+    );
+    sync();
+    run();
+  } catch {
+    if (!stale()) fail(ctx);
+  }
+}
+
+async function doctorResults(sb) {
+  let q = sb
+    .from("doctors")
+    .select("id,full_name,photo_url,consultation_fee,specialties(name_ar),hospitals!inner(slug,name_ar,city_id,status)")
+    .eq("is_active", true)
+    .eq("hospitals.status", "active")
+    .order("full_name")
+    .limit(40);
+  if (filters.q.trim()) q = q.ilike("full_name", `%${clean(filters.q)}%`);
+  if (filters.city) q = q.eq("hospitals.city_id", Number(filters.city));
+  if (filters.spec) q = q.eq("specialty_id", Number(filters.spec));
+  const docs = await must(q);
+  if (!docs.length) return `<div class="card empty"><p>لا توجد نتائج مطابقة.</p></div>`;
+  const st = await statusMap(sb, docs.map((d) => d.id));
+  docs.sort(
+    (a, b) => STATUS_ORDER.indexOf(st[a.id] || "unavailable") - STATUS_ORDER.indexOf(st[b.id] || "unavailable")
+  );
+  return `<div class="list">${docs.map((d) => doctorCard(d, st[d.id] || "unavailable")).join("")}</div>`;
+}
+
+async function hospitalResults(sb) {
+  let q = sb
+    .from("hospitals")
+    .select("id,slug,name_ar,facility_type,logo_url,is_featured,cities(name_ar),areas(name_ar)")
+    .eq("status", "active")
+    .order("is_featured", { ascending: false })
+    .order("name_ar")
+    .limit(40);
+  if (filters.q.trim()) q = q.ilike("name_ar", `%${clean(filters.q)}%`);
+  if (filters.city) q = q.eq("city_id", Number(filters.city));
+  const hs = await must(q);
+  if (!hs.length) return `<div class="card empty"><p>لا توجد نتائج مطابقة.</p></div>`;
+  return `<div class="list">${hs.map(hospitalCard).join("")}</div>`;
+}
+
+// =====================================================================
+// صفحة المستشفى
+// =====================================================================
+export async function renderHospital(ctx, slug) {
+  const { sb, stale } = ctx;
+  shell(ctx, `<p class="loading">جارٍ التحميل…</p>`);
+  try {
+    const hs = await must(
+      sb.from("hospitals").select("*,cities(name_ar),areas(name_ar)").eq("slug", slug).eq("status", "active").limit(1)
+    );
+    if (stale()) return;
+    const h = hs[0];
+    if (!h) return notFound(ctx, "المنشأة");
+
+    const [docs, ads, branches, revs] = await Promise.all([
+      must(
+        sb.from("doctors").select("id,full_name,photo_url,consultation_fee,specialties(name_ar)")
+          .eq("hospital_id", h.id).eq("is_active", true).order("full_name")
+      ),
+      publicAds(sb, (q) => q.eq("hospital_id", h.id)),
+      must(sb.from("hospital_branches").select("id,name_ar,address,phone").eq("hospital_id", h.id).eq("is_active", true)),
+      must(sb.from("reviews").select("rating").eq("hospital_id", h.id).eq("status", "approved").limit(500)),
+    ]);
+    const st = await statusMap(sb, docs.map((d) => d.id));
+    if (stale()) return;
+
+    const place = [h.cities?.name_ar, h.areas?.name_ar, h.address].filter(Boolean).join("، ");
+    const cover = safeUrl((h.cover_urls || [])[0]);
+    const avg = revs.length ? (revs.reduce((s, r) => s + r.rating, 0) / revs.length).toFixed(1) : null;
+    const hasMap = typeof h.lat === "number" && typeof h.lng === "number";
+    const hours =
+      h.working_hours && typeof h.working_hours === "object"
+        ? Object.entries(h.working_hours).filter(([, v]) => typeof v === "string")
+        : [];
+
+    const groups = new Map();
+    docs.forEach((d) => {
+      const k = d.specialties?.name_ar || "أخرى";
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(d);
+    });
+    const deptChips = [...groups.keys()].map((k) => `<span class="pill">${esc(k)}</span>`).join(" ");
+    const docHtml = [...groups.entries()]
+      .map(
+        ([k, arr]) =>
+          `<h3 class="sub">${esc(k)}</h3><div class="list">${arr
+            .map((d) => doctorCard({ ...d, hospitals: null }, st[d.id] || "unavailable"))
+            .join("")}</div>`
+      )
+      .join("");
+
+    shell(
+      ctx,
+      `${cover ? `<img class="cover" src="${esc(cover)}" alt="">` : ""}
+      <section class="card">
+        <div class="hrow">${avatar(h.logo_url, h.name_ar, "sq big")}
+          <div class="grow"><h1>${esc(h.name_ar)}</h1>
+            <small>${esc(FTYPE[h.facility_type] || "")}${avg ? ` · ★ ${avg} (${revs.length})` : ""}</small></div></div>
+        ${h.description ? `<p>${esc(h.description)}</p>` : ""}
+        ${place ? `<p class="info">📍 ${esc(place)}</p>` : ""}
+        ${h.phone ? `<p class="info">📞 <a href="tel:${esc(h.phone)}" dir="ltr">${esc(h.phone)}</a></p>` : ""}
+        ${hasMap ? `<p class="info"><a href="https://www.google.com/maps?q=${h.lat},${h.lng}" target="_blank" rel="noopener">عرض الموقع على الخريطة</a></p>` : ""}
+      </section>
+      ${hours.length ? `<section class="card"><h2>ساعات العمل</h2>${hours.map(([k, v]) => `<p class="info">${esc(k)}: ${esc(v)}</p>`).join("")}</section>` : ""}
+      ${deptChips ? section("الأقسام والتخصصات", `<div class="chips">${deptChips}</div>`) : ""}
+      ${section("الأطباء", docHtml || `<div class="card empty"><p>لم تُضف قائمة الأطباء بعد.</p></div>`)}
+      ${branches.length ? section("الفروع", branches.map((b) => `<div class="card"><strong>${esc(b.name_ar)}</strong><p class="info">${esc(b.address || "")} ${b.phone ? `· <a href="tel:${esc(b.phone)}" dir="ltr">${esc(b.phone)}</a>` : ""}</p></div>`).join("")) : ""}
+      ${ads.length ? section("الإعلانات والأخبار", `<div class="ads">${ads.map(adCard).join("")}</div>`) : ""}`
+    );
+  } catch {
+    if (!stale()) fail(ctx);
+  }
+}
+
+// =====================================================================
+// صفحة الطبيب
+// =====================================================================
+export async function renderDoctor(ctx, id) {
+  const { sb, stale } = ctx;
+  shell(ctx, `<p class="loading">جارٍ التحميل…</p>`);
+  try {
+    const ds = await must(
+      sb.from("doctors")
+        .select("id,full_name,photo_url,qualifications,years_experience,bio,consultation_fee,consultation_minutes,specialties(name_ar),hospitals!inner(slug,name_ar,phone,address,status)")
+        .eq("id", id).eq("is_active", true).eq("hospitals.status", "active").limit(1)
+    );
+    if (stale()) return;
+    const d = ds[0];
+    if (!d) return notFound(ctx, "الطبيب");
+
+    const [sched, st, revs] = await Promise.all([
+      must(sb.from("doctor_schedules").select("weekday,shift_type,start_time,end_time").eq("doctor_id", d.id).eq("is_active", true).order("weekday").order("start_time")),
+      statusMap(sb, [d.id]),
+      must(sb.from("reviews").select("rating,comment,created_at").eq("doctor_id", d.id).eq("status", "approved").order("created_at", { ascending: false }).limit(10)),
+    ]);
+    if (stale()) return;
+
+    const h = d.hospitals;
+    const avg = revs.length ? (revs.reduce((s, r) => s + r.rating, 0) / revs.length).toFixed(1) : null;
+
+    shell(
+      ctx,
+      `<section class="card">
+        <div class="hrow">${avatar(d.photo_url, d.full_name, "big")}
+          <div class="grow"><h1>${esc(d.full_name)}</h1>
+            <small>${esc(d.specialties?.name_ar || "")}${avg ? ` · ★ ${avg} (${revs.length})` : ""}</small><br>
+            ${badge(st[d.id] || "unavailable")}</div></div>
+        <p class="info">🏥 <a href="#/hospitals/${esc(h.slug)}">${esc(h.name_ar)}</a></p>
+        ${d.years_experience != null ? `<p class="info">سنوات الخبرة: ${Number(d.years_experience)}</p>` : ""}
+        ${d.qualifications ? `<p class="info">المؤهلات: ${esc(d.qualifications)}</p>` : ""}
+        ${d.consultation_fee != null ? `<p class="info">سعر الكشف: ${Number(d.consultation_fee)} $</p>` : ""}
+        ${d.consultation_minutes ? `<p class="info">مدة الكشف التقريبية: ${Number(d.consultation_minutes)} دقيقة</p>` : ""}
+        ${d.bio ? `<p>${esc(d.bio)}</p>` : ""}
+      </section>
+      <section class="card"><h2>مواعيد الدوام</h2>
+        ${sched.length ? sched.map((s) => `<p class="info">${DAYS[s.weekday]}: ${SHIFT[s.shift_type] || ""} ${hhmm(s.start_time)} - ${hhmm(s.end_time)}</p>`).join("") : `<p class="info">لم تُحدد مواعيد الدوام بعد.</p>`}
+      </section>
+      <a class="btn" href="#/book/${esc(d.id)}">احجز موعداً</a>
+      ${revs.length ? section("التقييمات", revs.map((r) => `<div class="card"><span>${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</span>${r.comment ? `<p>${esc(r.comment)}</p>` : ""}</div>`).join("")) : ""}`
+    );
+  } catch {
+    if (!stale()) fail(ctx);
+  }
+}
