@@ -77,9 +77,90 @@ function arError(err) {
 
 let flash = "";
 let afterLogin = ""; // وجهة تُفتح بعد تسجيل الدخول (مثل صفحة الحجز)
+let recoveryMode = false; // true أثناء معالجة رابط استعادة كلمة المرور القادم من البريد
 
 // ---------- الواجهات ----------
+function viewForgot() {
+  app.innerHTML = `
+  <main class="auth">
+    <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
+    <form id="ff" class="card" novalidate>
+      <h1>استعادة كلمة المرور</h1>
+      <p class="mut">تعمل الاستعادة حالياً للحسابات المسجّلة ببريد إلكتروني فقط. حسابات الهاتف لا تملك بريداً حقيقياً يصلها رابط، فتواصل مع الدعم لإعادة تعيينها يدوياً.</p>
+      <label>البريد الإلكتروني المسجّل
+        <input name="id" type="email" dir="ltr" autocomplete="username" required></label>
+      <p id="fmsg" class="msg" role="alert"></p>
+      <button class="btn" id="fgo" type="submit">إرسال رابط الاستعادة</button>
+      <a class="switch" href="#/login">رجوع لتسجيل الدخول</a>
+    </form>
+  </main>`;
+
+  const f = document.getElementById("ff");
+  const msgEl = document.getElementById("fmsg");
+  const btn = document.getElementById("fgo");
+  const setMsg = (t, ok = false) => {
+    msgEl.textContent = t;
+    msgEl.className = "msg" + (ok ? " ok" : "");
+  };
+
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const raw = String(new FormData(f).get("id") || "").trim();
+    const email = identifierToEmail(raw);
+    if (!email) return setMsg("أدخل بريداً إلكترونياً صحيحاً.");
+    if (email.endsWith("@phone.tabeeb.app")) {
+      return setMsg("استعادة كلمة المرور لحسابات الهاتف غير متاحة تلقائياً حالياً (لا يوجد رقم حقيقي يصله رابط). تواصل مع الدعم لإعادة تعيينها يدوياً.");
+    }
+    btn.disabled = true;
+    setMsg("");
+    const { error } = await sb.auth.resetPasswordForEmail(email, {
+      redirectTo: location.origin + location.pathname,
+    });
+    btn.disabled = false;
+    if (error) return setMsg(arError(error));
+    // لا نكشف هل هذا البريد مسجّل لدينا أم لا (حماية للخصوصية): نعرض نفس الرسالة دائماً
+    setMsg("إذا كان هذا البريد مسجلاً لدينا، فستصلك رسالة بها رابط استعادة خلال دقائق. تحقق من مجلد الرسائل غير المرغوبة أيضاً.", true);
+  });
+}
+
+function viewResetPassword() {
+  app.innerHTML = `
+  <main class="auth">
+    <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
+    <form id="rf" class="card" novalidate>
+      <h1>تعيين كلمة مرور جديدة</h1>
+      <label>كلمة المرور الجديدة
+        <input name="pw" type="password" dir="ltr" minlength="8" autocomplete="new-password" required></label>
+      <label>تأكيد كلمة المرور
+        <input name="pw2" type="password" dir="ltr" minlength="8" autocomplete="new-password" required></label>
+      <p id="rmsg" class="msg" role="alert"></p>
+      <button class="btn" id="rgo" type="submit">حفظ والمتابعة</button>
+    </form>
+  </main>`;
+
+  const f = document.getElementById("rf");
+  const msgEl = document.getElementById("rmsg");
+  const btn = document.getElementById("rgo");
+  const setMsg = (t) => (msgEl.textContent = t);
+
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(f));
+    if ((v.pw || "").length < 8) return setMsg("كلمة المرور 8 أحرف على الأقل.");
+    if (v.pw !== v.pw2) return setMsg("كلمتا المرور غير متطابقتين.");
+    btn.disabled = true;
+    setMsg("");
+    const { error } = await sb.auth.updateUser({ password: v.pw });
+    btn.disabled = false;
+    if (error) return setMsg(arError(error));
+    recoveryMode = false;
+    history.replaceState(null, "", location.pathname + location.search);
+    location.hash = "#/app";
+  });
+}
+
 function viewAuth(mode) {
+  if (mode === "forgot") return viewForgot();
   const reg = mode === "register";
   const msg = flash;
   flash = "";
@@ -98,6 +179,7 @@ function viewAuth(mode) {
                autocomplete="${reg ? "new-password" : "current-password"}" required></label>
       <p id="msg" class="msg" role="alert">${esc(msg)}</p>
       <button class="btn" id="go" type="submit">${reg ? "إنشاء الحساب" : "دخول"}</button>
+      ${!reg ? `<a class="switch" href="#/forgot">نسيت كلمة المرور؟</a>` : ""}
       <a class="switch" href="#/${reg ? "login" : "register"}">${reg ? "لدي حساب، تسجيل الدخول" : "مريض جديد؟ أنشئ حساباً"}</a>
       <a class="switch" href="#/">تصفح الدليل دون حساب</a>
     </form>
@@ -259,11 +341,13 @@ async function route() {
   } = await sb.auth.getSession();
   if (stale()) return;
 
+  if (recoveryMode) return; // رابط استعادة قيد المعالجة؛ لا نشغّل التوجيه العادي حتى يُنهي المستخدم تعيين كلمته
+
   const [seg, arg] = hash.split("/");
   const ctx = { sb, app, session, stale };
 
-  if (seg === "login" || seg === "register" || seg === "app") {
-    if (!session) {
+  if (seg === "login" || seg === "register" || seg === "forgot" || seg === "app") {
+    if (!session || seg === "forgot") {
       if (seg === "app") {
         location.hash = "#/login";
         return;
@@ -302,6 +386,11 @@ async function route() {
 
 window.addEventListener("hashchange", route);
 sb.auth.onAuthStateChange((event) => {
+  if (event === "PASSWORD_RECOVERY") {
+    recoveryMode = true;
+    viewResetPassword();
+    return;
+  }
   if (event === "SIGNED_IN" || event === "SIGNED_OUT") route();
 });
 route();
