@@ -47,8 +47,12 @@ function header(ctx) {
   </header>`;
 }
 
+const FOOTER = `<footer class="foot">
+  <a href="privacy.html">سياسة الخصوصية</a> · <a href="terms.html">شروط الاستخدام</a>
+  <p>© 2026 TABEEB</p></footer>`;
+
 function shell(ctx, inner) {
-  ctx.app.innerHTML = header(ctx) + `<main class="wrap">${inner}</main>`;
+  ctx.app.innerHTML = header(ctx) + `<main class="wrap">${inner}</main>` + FOOTER;
 }
 
 function fail(ctx) {

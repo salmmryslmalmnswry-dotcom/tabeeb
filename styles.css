@@ -209,3 +209,8 @@ a.ghost { text-decoration: none; display: inline-block; }
   background: #8a5a00; color: #fff; text-align: center; font-weight: 700; font-size: .88rem;
   padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top, 0px));
 }
+
+/* ===== المرحلة 11: التذييل ===== */
+.foot { text-align: center; padding: 20px 16px 32px; color: var(--muted); font-size: .85rem; }
+.foot a { color: var(--blue); text-decoration: none; margin: 0 4px; }
+.foot p { margin: 8px 0 0; }
