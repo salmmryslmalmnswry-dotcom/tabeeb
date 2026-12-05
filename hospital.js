@@ -38,12 +38,42 @@ function errMsg(e) {
   if (m.includes("INVALID_RANGE")) return "المدة غير صحيحة (الحد الأقصى 92 يوماً).";
   if (m.includes("ACCOUNT_NOT_FOUND")) return "لم يُعثر على حساب بهذا الرقم أو البريد. اطلب منه إنشاء حساب في التطبيق أولاً.";
   if (m.includes("ACCOUNT_ROLE_CONFLICT")) return "هذا الحساب له دور آخر ولا يمكن ربطه.";
+  if (m.includes("INVALID_IMAGE_TYPE")) return "الصورة يجب أن تكون JPG أو PNG أو WebP.";
+  if (m.includes("IMAGE_TOO_LARGE")) return "حجم الصورة كبير جداً، اختر صورة أصغر.";
   if (m.includes("ALREADY_LINKED")) return "هذا الحساب مرتبط بطبيب آخر في منشأتك.";
   if (m.includes("INVALID_STATUS")) return "لا يمكن تنفيذ هذا الإجراء على حالة الحجز الحالية.";
   if (m.includes("NO_ACTIVE_SUBSCRIPTION")) return "لا يوجد اشتراك ساري لمنشأتك.";
   if (m.includes("duplicate")) return "هذا السجل موجود مسبقاً.";
   if (m.includes("check constraint")) return "قيمة غير صالحة. راجع الحقول.";
   return "تعذر تنفيذ العملية. حاول مرة أخرى.";
+}
+
+const MAX_IMG_MB = 3;
+
+async function compressImage(file, maxDim = 800, quality = 0.82) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    const w = Math.round(bitmap.width * scale), h = Math.round(bitmap.height * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, w, h);
+    return await new Promise((resolve) => canvas.toBlob((b) => resolve(b || file), "image/jpeg", quality));
+  } catch {
+    return file; // تعذّر الضغط: نرفع الملف الأصلي كما هو
+  }
+}
+
+async function uploadMedia(sb, path, file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("INVALID_IMAGE_TYPE");
+  if (file.size > MAX_IMG_MB * 1024 * 1024 * 3) throw new Error("IMAGE_TOO_LARGE"); // حد تقريبي قبل الضغط
+  const blob = await compressImage(file);
+  const { error } = await sb.storage.from("hospital-media").upload(path, blob, {
+    upsert: true, contentType: "image/jpeg", cacheControl: "3600",
+  });
+  if (error) throw error;
+  const { data } = sb.storage.from("hospital-media").getPublicUrl(path);
+  return data.publicUrl + "?v=" + Date.now(); // يكسر التخزين المؤقت في المتصفح بعد كل استبدال
 }
 
 function toast(text, ok = true) {
@@ -185,6 +215,11 @@ export async function renderHospitalAdmin(ctx, profile) {
     box.innerHTML = `
     <form id="df" class="card" novalidate>
       <h2>${d ? "تعديل طبيب" : "إضافة طبيب"}</h2>
+      ${d ? `<label>صورة الطبيب
+        <div class="photorow">${d.photo_url ? `<img class="av" src="${esc(d.photo_url)}">` : `<div class="av">${esc((d.full_name || "؟").charAt(0))}</div>`}
+        <input type="file" id="dphoto" accept="image/jpeg,image/png,image/webp"></div>
+        <span class="mut small-note">صورة واضحة للطبيب، بحجم أقل من 3 ميجابايت</span></label>`
+        : `<p class="mut">يمكنك إضافة صورة الطبيب بعد حفظه، بالضغط على "تعديل".</p>`}
       <label>الاسم<input name="full_name" value="${esc(v.full_name)}" required></label>
       <label>التخصص<select name="specialty_id" required><option value="">اختر…</option>${(specs || []).map((s) => `<option value="${s.id}" ${s.id === v.specialty_id ? "selected" : ""}>${esc(s.name_ar)}</option>`).join("")}</select></label>
       <label>المؤهلات<input name="qualifications" value="${esc(v.qualifications)}"></label>
@@ -202,6 +237,22 @@ export async function renderHospitalAdmin(ctx, profile) {
     const f = box.querySelector("#df");
     const msg = box.querySelector("#dmsg");
     box.querySelector("#dcancel").addEventListener("click", show);
+    box.querySelector("#dphoto")?.addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.disabled = true;
+      try {
+        const url = await uploadMedia(sb, `${h.id}/doctors/${d.id}.jpg`, file);
+        const { error: ue } = await sb.from("doctors").update({ photo_url: url }).eq("id", d.id);
+        if (ue) throw ue;
+        toast("تم تحديث الصورة");
+        d.photo_url = url;
+        doctorForm(box, d);
+      } catch (er) {
+        toast(errMsg(er), false);
+        e.target.disabled = false;
+      }
+    });
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
       const x = Object.fromEntries(new FormData(f));
@@ -548,6 +599,10 @@ export async function renderHospitalAdmin(ctx, profile) {
     const hoursText = Object.entries(h.working_hours || {})
       .filter(([, v]) => typeof v === "string").map(([k, v]) => `${k}: ${v}`).join("\n");
     box.innerHTML = `
+    <section class="card"><h2>شعار المنشأة</h2>
+      <div class="photorow">${h.logo_url ? `<img class="av sq" src="${esc(h.logo_url)}">` : `<div class="av sq">${esc((h.name_ar || "؟").charAt(0))}</div>`}
+      <input type="file" id="hlogo" accept="image/jpeg,image/png,image/webp"></div>
+      <span class="mut small-note">صورة مربعة واضحة، بحجم أقل من 3 ميجابايت</span></section>
     <form id="hf" class="card" novalidate>
       <h2>بيانات المنشأة</h2>
       <label>الاسم<input name="name_ar" value="${esc(h.name_ar)}" required></label>
@@ -562,6 +617,22 @@ export async function renderHospitalAdmin(ctx, profile) {
       <p class="msg" id="hmsg" role="alert"></p>
       <button class="btn" id="hsave" type="submit">حفظ</button>
     </form>`;
+    box.querySelector("#hlogo").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.disabled = true;
+      try {
+        const url = await uploadMedia(sb, `${h.id}/logo.jpg`, file);
+        const { error: ue } = await sb.from("hospitals").update({ logo_url: url }).eq("id", h.id);
+        if (ue) throw ue;
+        h.logo_url = url;
+        toast("تم تحديث الشعار");
+        settings(box);
+      } catch (er) {
+        toast(errMsg(er), false);
+        e.target.disabled = false;
+      }
+    });
     const f = box.querySelector("#hf");
     const msg = box.querySelector("#hmsg");
     f.addEventListener("submit", async (e) => {

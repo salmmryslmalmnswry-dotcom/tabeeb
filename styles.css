@@ -214,3 +214,8 @@ a.ghost { text-decoration: none; display: inline-block; }
 .foot { text-align: center; padding: 20px 16px 32px; color: var(--muted); font-size: .85rem; }
 .foot a { color: var(--blue); text-decoration: none; margin: 0 4px; }
 .foot p { margin: 8px 0 0; }
+
+/* ===== رفع صور الأطباء والمستشفيات ===== */
+.photorow { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.photorow input[type="file"] { width: auto; flex: 1; min-width: 0; margin: 0; padding: 8px; font-size: .85rem; }
+.small-note { display: block; color: var(--muted); font-size: .8rem; margin-top: 4px; }
