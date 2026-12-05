@@ -142,7 +142,7 @@ export async function renderOwnerPanel(ctx, profile) {
     box.innerHTML = `<form id="hf" class="card" novalidate>
       <h2>تسجيل منشأة جديدة</h2>
       <label>الاسم<input name="name" required></label>
-      <label>المعرّف (slug، أحرف إنجليزية صغيرة وأرقام وشرطات)<input name="slug" dir="ltr" pattern="[a-z0-9-]+" required></label>
+      <label>المعرّف (slug، أحرف إنجليزية صغيرة وأرقام وشرطات)<input name="slug" dir="ltr" pattern="[a-z0-9-]+" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
       <label>النوع<select name="type"><option value="hospital">مستشفى</option><option value="clinic">عيادة</option><option value="dispensary">مستوصف</option></select></label>
       <label>المحافظة<select name="city"><option value="">—</option>${(cities || []).map((c) => `<option value="${c.id}">${esc(c.name_ar)}</option>`).join("")}</select></label>
       <label>المديرية<select name="area"><option value="">اختر المحافظة أولاً</option></select></label>
@@ -165,7 +165,8 @@ export async function renderOwnerPanel(ctx, profile) {
       const x = Object.fromEntries(new FormData(e.target));
       const msg = box.querySelector("#hmsg");
       if ((x.name || "").trim().length < 2) return (msg.textContent = "اكتب اسم المنشأة.");
-      if (!/^[a-z0-9-]+$/.test(x.slug || "")) return (msg.textContent = "المعرّف غير صحيح.");
+      x.slug = (x.slug || "").trim().toLowerCase();
+      if (!/^[a-z0-9-]+$/.test(x.slug)) return (msg.textContent = "المعرّف يُقبل بأحرف إنجليزية صغيرة وأرقام وشرطات فقط، بلا مسافات.");
       if (!(x.admin || "").trim()) return (msg.textContent = "اكتب حساب مدير المنشأة.");
       msg.textContent = "";
       const { error } = await sb.rpc("owner_create_hospital", {
@@ -237,7 +238,7 @@ export async function renderOwnerPanel(ctx, profile) {
     const v = p || { price_monthly: 0, price_yearly: 0, trial_days: 14, is_active: true };
     box.innerHTML = `<form id="pf" class="card" novalidate>
       <h2>${p ? "تعديل باقة" : "باقة جديدة"}</h2>
-      <label>الرمز (code، إنجليزي)<input name="code" dir="ltr" value="${esc(v.code)}" ${p ? "readonly" : ""} required></label>
+      <label>الرمز (code، إنجليزي)<input name="code" dir="ltr" value="${esc(v.code)}" ${p ? "readonly" : ""} autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
       <label>الاسم<input name="name" value="${esc(v.name_ar)}" required></label>
       <label>السعر الشهري ($)<input name="pm" type="number" min="0" step="0.01" value="${esc(v.price_monthly)}" inputmode="decimal" required></label>
       <label>السعر السنوي ($)<input name="py" type="number" min="0" step="0.01" value="${esc(v.price_yearly)}" inputmode="decimal" required></label>
@@ -256,7 +257,8 @@ export async function renderOwnerPanel(ctx, profile) {
       e.preventDefault();
       const x = Object.fromEntries(new FormData(e.target));
       const msg = box.querySelector("#pmsg");
-      if (!/^[a-z0-9_-]+$/i.test(x.code || "")) return (msg.textContent = "الرمز يجب أن يكون إنجليزياً بلا مسافات.");
+      x.code = (x.code || "").trim().toLowerCase();
+      if (!/^[a-z0-9_-]+$/.test(x.code)) return (msg.textContent = "الرمز يُقبل بأحرف إنجليزية وأرقام وشرطات فقط، بلا مسافات.");
       if ((x.name || "").trim().length < 2) return (msg.textContent = "اكتب اسم الباقة.");
       msg.textContent = "";
       const row = {
@@ -321,14 +323,15 @@ export async function renderOwnerPanel(ctx, profile) {
     box.innerHTML = `
       <form id="sf" class="card" novalidate><h2>إضافة تخصص</h2>
         <label>الاسم<input name="name" required></label>
-        <label>المعرّف (slug، إنجليزي)<input name="slug" dir="ltr" pattern="[a-z0-9-]+" required></label>
+        <label>المعرّف (slug، إنجليزي)<input name="slug" dir="ltr" pattern="[a-z0-9-]+" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
         <button class="btn" type="submit">إضافة</button></form>
       ${data.map((s) => `<div class="rowx"><span>${esc(s.name_ar)} ${s.is_active ? "" : `<span class="badge off">موقوف</span>`}</span>
         <button class="ghost sm" data-tog="${s.id}" data-v="${!s.is_active}" type="button">${s.is_active ? "إيقاف" : "تفعيل"}</button></div>`).join("")}`;
     box.querySelector("#sf").addEventListener("submit", async (e) => {
       e.preventDefault();
       const x = Object.fromEntries(new FormData(e.target));
-      if ((x.name || "").trim().length < 2 || !/^[a-z0-9-]+$/.test(x.slug || "")) return toast("تحقق من الاسم والمعرّف.", false);
+      x.slug = (x.slug || "").trim().toLowerCase();
+      if ((x.name || "").trim().length < 2 || !/^[a-z0-9-]+$/.test(x.slug)) return toast("تحقق من الاسم والمعرّف (أحرف إنجليزية صغيرة وأرقام وشرطات فقط).", false);
       const { error: er } = await sb.from("specialties").insert({ name_ar: x.name.trim(), slug: x.slug.trim(), sort_order: data.length + 1 });
       er ? toast(errMsg(er), false) : (toast("تمت الإضافة"), show());
     });
