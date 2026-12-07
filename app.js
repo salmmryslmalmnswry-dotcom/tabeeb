@@ -291,7 +291,14 @@ async function loadProfile(uid) {
   }
   return null;
 }
-
+async function loadStaffMemberships(uid) {
+  return await sb
+    .from("hospital_staff")
+    .select("hospital_id, staff_role")
+    .eq("user_id", uid)
+    .eq("is_active", true)
+    .in("staff_role", ["hospital_admin", "receptionist"]);
+}
 let routeToken = 0;
 
 async function openPanel(session, hash, stale) {
