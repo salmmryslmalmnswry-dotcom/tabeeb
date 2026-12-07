@@ -303,48 +303,110 @@ let routeToken = 0;
 
 async function openPanel(session, hash, stale) {
   const p = await loadProfile(session.user.id);
+
   if (stale()) return;
+
   if (!p || !p.is_active) {
     flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم.";
     await sb.auth.signOut();
     return;
   }
-  const mine = "app/" + ROLE_ROUTE[p.role];
-  if (hash !== mine) {
-    location.hash = "#/" + mine; // يعيد استدعاء route بعد hashchange
-    return;
-  }
-  if (p.role === "hospital_admin") {
-    const logout = async () => {
-      await sb.auth.signOut();
-      location.hash = "#/login";
-    };
-    return renderHospitalAdmin({ sb, app, stale, logout }, p);
-  }
+
+  const logout = async () => {
+    await sb.auth.signOut();
+    location.hash = "#/login";
+  };
+
+  // مالك المنصة
   if (p.role === "super_admin") {
-    const logout = async () => {
-      await sb.auth.signOut();
-      location.hash = "#/login";
-    };
+    if (hash !== "app/owner") {
+      location.hash = "#/app/owner";
+      return;
+    }
     return renderOwnerPanel({ sb, app, stale, logout }, p);
   }
-  if (p.role === "receptionist") {
-    const logout = async () => {
-      await sb.auth.signOut();
-      location.hash = "#/login";
-    };
-    return renderReceptionPanel({ sb, app, stale, logout }, p);
-  }
-  if (p.role === "patient") {
-    const logout = async () => {
-      await sb.auth.signOut();
-      location.hash = "#/login";
-    };
-    return renderPatient({ sb, app, stale, logout, normalizePhone }, p);
-  }
-  viewPanel(p);
-}
 
+  // قراءة عضويات الموظفين
+  const { data: memberships, error } =
+    await loadStaffMemberships(p.id);
+
+  if (stale()) return;
+
+  if (error) {
+    app.innerHTML = `
+      <main class="wrap">
+        <section class="card">
+          <h2>تعذر التحقق من صلاحيات الحساب</h2>
+          <p>تحقق من الإنترنت ثم أعد المحاولة.</p>
+          <button class="btn" onclick="location.reload()">
+            إعادة المحاولة
+          </button>
+        </section>
+      </main>`;
+    return;
+  }
+
+  const staff = memberships || [];
+
+  // منع اختيار منشأة عشوائية
+  if (staff.length > 1) {
+    app.innerHTML = `
+      <main class="wrap">
+        <section class="card">
+          <h2>الحساب مرتبط بأكثر من منشأة</h2>
+          <p>يجب اختيار المنشأة قبل فتح اللوحة.</p>
+          <button class="btn" id="out" type="button">
+            تسجيل الخروج
+          </button>
+        </section>
+      </main>`;
+
+    document.getElementById("out")
+      .addEventListener("click", logout);
+    return;
+  }
+
+  let effectiveRole = "patient";
+
+  if (staff.length === 1) {
+    effectiveRole = staff[0].staff_role;
+  } else if (p.role === "hospital_admin") {
+    // توافق مؤقت مع المديرين القدامى
+    effectiveRole = "hospital_admin";
+  }
+
+  const routes = {
+    patient: "app/patient",
+    hospital_admin: "app/hospital",
+    receptionist: "app/reception"
+  };
+
+  const mine = routes[effectiveRole] || routes.patient;
+
+  if (hash !== mine) {
+    location.hash = "#/" + mine;
+    return;
+  }
+
+  if (effectiveRole === "hospital_admin") {
+    return renderHospitalAdmin(
+      { sb, app, stale, logout },
+      p
+    );
+  }
+
+  if (effectiveRole === "receptionist") {
+    return renderReceptionPanel(
+      { sb, app, stale, logout },
+      p
+    );
+  }
+
+  return renderPatient(
+    { sb, app, stale, logout, normalizePhone },
+    p
+  );
+}
 async function route() {
   const t = ++routeToken;
   const stale = () => t !== routeToken;
