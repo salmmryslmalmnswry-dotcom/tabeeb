@@ -301,7 +301,190 @@ async function loadStaffMemberships(uid) {
 }
 let routeToken = 0;
 
+
 async function openPanel(session, hash, stale) {
+  const p = await loadProfile(session.user.id);
+
+  if (stale()) return;
+
+  if (!p || !p.is_active) {
+    flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم.";
+    await sb.auth.signOut();
+    return;
+  }
+
+  const logout = async () => {
+    await sb.auth.signOut();
+    location.hash = "#/login";
+  };
+
+  // مالك المنصة
+  if (p.role === "super_admin") {
+    if (hash !== "app/owner") {
+      location.hash = "#/app/owner";
+      return;
+    }
+    return renderOwnerPanel({ sb, app, stale, logout }, p);
+  }
+
+  // قراءة عضويات الموظفين
+  const { data: memberships, error } =
+    await loadStaffMemberships(p.id);
+
+  if (stale()) return;
+
+  if (error) {
+    app.innerHTML = `
+      <main class="wrap">
+        <section class="card">
+          <h2>تعذر التحقق من صلاحيات الحساب</h2>
+          <p>تحقق من الإنترنت ثم أعد المحاولة.</p>
+          <button class="btn" onclick="location.reload()">
+            إعادة المحاولة
+          </button>
+        </section>
+      </main>`;
+    return;
+  }
+
+  const staff = memberships || [];
+  const parts = hash.split("/");
+  const selectedHospitalId = parts[2] || null;
+
+  let membership = null;
+
+  // إذا كان الحساب مرتبطاً بأكثر من منشأة
+  if (staff.length > 1) {
+    membership = staff.find(
+      (s) => s.hospital_id === selectedHospitalId
+    );
+
+    // لم يتم اختيار منشأة أو الاختيار غير صالح
+    if (!membership) {
+      const ids = [...new Set(staff.map((s) => s.hospital_id))];
+
+      const { data: hospitals, error: he } = await sb
+        .from("hospitals")
+        .select("id, name_ar")
+        .in("id", ids);
+
+      if (stale()) return;
+
+      if (he || !hospitals) {
+        app.innerHTML = `
+          <main class="wrap">
+            <section class="card">
+              <p>تعذر تحميل قائمة المنشآت.</p>
+              <button class="btn" onclick="location.reload()">
+                إعادة المحاولة
+              </button>
+            </section>
+          </main>`;
+        return;
+      }
+
+      app.innerHTML = `
+        <header class="top">
+          <span class="brand">TABEEB | طبيب</span>
+          <button class="ghost" id="out" type="button">خروج</button>
+        </header>
+        <main class="wrap">
+          <section class="card">
+            <h2>اختر المنشأة</h2>
+            <p>حسابك مرتبط بأكثر من منشأة. اختر المنشأة التي تريد إدارتها.</p>
+            <div class="list">
+              ${hospitals.map((h) => {
+                const m = staff.find((s) => s.hospital_id === h.id);
+                const roleName = m?.staff_role === "hospital_admin"
+                  ? "مدير المستشفى"
+                  : "موظف استقبال";
+
+                return `
+                  <button class="card" type="button"
+                    data-hospital="${esc(h.id)}"
+                    data-role="${esc(m?.staff_role || "")}">
+                    <strong>${esc(h.name_ar || "منشأة")}</strong>
+                    <small class="mut">${roleName}</small>
+                  </button>`;
+              }).join("")}
+            </div>
+          </section>
+        </main>`;
+
+      app.querySelector("#out").addEventListener("click", logout);
+
+      app.querySelectorAll("[data-hospital]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const role = b.dataset.role;
+          const id = b.dataset.hospital;
+          location.hash = `#/app/${role === "hospital_admin" ? "hospital" : "reception"}/${id}`;
+        });
+      });
+
+      return;
+    }
+  } else if (staff.length === 1) {
+    membership = staff[0];
+  }
+
+  // تحديد الدور الفعلي
+  let effectiveRole = "patient";
+  let hospitalId = null;
+
+  if (membership) {
+    effectiveRole = membership.staff_role;
+    hospitalId = membership.hospital_id;
+  } else if (p.role === "hospital_admin") {
+    // توافق مؤقت مع حسابات المديرين القديمة
+    effectiveRole = "hospital_admin";
+  }
+
+  const routes = {
+    patient: "app/patient",
+    hospital_admin: "app/hospital",
+    receptionist: "app/reception"
+  };
+
+  const mine = routes[effectiveRole] || routes.patient;
+
+  // التحقق من المسار والمنشأة المختارة
+  if (effectiveRole === "hospital_admin" || effectiveRole === "receptionist") {
+    const expectedHash = hospitalId
+      ? `${mine}/${hospitalId}`
+      : mine;
+
+    if (hash !== expectedHash) {
+      location.hash = "#/" + expectedHash;
+      return;
+    }
+  } else if (hash !== mine) {
+    location.hash = "#/" + mine;
+    return;
+  }
+
+  // فتح لوحة مدير المستشفى
+  if (effectiveRole === "hospital_admin") {
+    return renderHospitalAdmin(
+      { sb, app, stale, logout, hospital_id: hospitalId },
+      p
+    );
+  }
+
+  // فتح لوحة الاستقبال
+  if (effectiveRole === "receptionist") {
+    return renderReceptionPanel(
+      { sb, app, stale, logout, hospital_id: hospitalId },
+      p
+    );
+  }
+
+  // فتح حساب المريض
+  return renderPatient(
+    { sb, app, stale, logout, normalizePhone },
+    p
+  );
+}
+
   const p = await loadProfile(session.user.id);
 
   if (stale()) return;
