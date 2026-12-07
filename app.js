@@ -11,7 +11,13 @@ import { flushQueue } from "./idb.js";
 
 const app = document.getElementById("app");
 
-
+const ROLE_ROUTE = {
+  patient: "patient",
+  super_admin: "owner",
+  hospital_admin: "hospital",
+  doctor: "doctor",
+  receptionist: "reception",
+};
 const ROLE_LABEL = {
   patient: "مريض",
   super_admin: "مالك المنصة",
@@ -20,23 +26,11 @@ const ROLE_LABEL = {
   receptionist: "موظف استقبال",
 };
 const NEXT = {
-  patient: [
-    "البحث عن الأطباء والمستشفيات",
-    "حجز المواعيد",
-    "رمز QR ومتابعة الدور"
-  ],
-  hospital_admin: [
-    "إدارة الأطباء والتخصصات والنوبات",
-    "الحجوزات والطوابير",
-    "الإعلانات والتقارير"
-  ],
-  receptionist: [
-    "مسح QR وتسجيل الحضور"
-  ],
-  super_admin: [
-    "إدارة المستشفيات والاشتراكات",
-    "الإعلانات والتقييمات"
-  ]
+  patient: ["البحث عن الأطباء والمستشفيات (المرحلة 3)", "حجز المواعيد (المرحلة 5)", "رمز QR ومتابعة الدور (المرحلة 6)"],
+  hospital_admin: ["إدارة الأطباء والتخصصات والنوبات (المرحلة 4)", "الحجوزات والطوابير (المرحلة 5 و6)", "الإعلانات والتقارير (المرحلة 9)"],
+  doctor: ["جدول الدوام وقائمة الانتظار (المرحلة 7)"],
+  receptionist: ["مسح QR وتسجيل الحضور (المرحلة 6 و7)"],
+  super_admin: ["إدارة المستشفيات والاشتراكات (المرحلة 8)", "الإعلانات والتقييمات (المرحلة 9)"],
 };
 
 const esc = (s) =>
@@ -165,28 +159,27 @@ function viewResetPassword() {
   });
 }
 
+const FTYPE_LABEL = { hospital: "مستشفى", clinic: "عيادة", dispensary: "مستوصف" };
+let regKind = "patient"; // patient | facility — يبقى محفوظاً أثناء التبديل بين التبويبين فقط
+
 function viewAuth(mode) {
   if (mode === "forgot") return viewForgot();
-  const reg = mode === "register";
+  if (mode === "register") return viewRegister();
   const msg = flash;
   flash = "";
   app.innerHTML = `
   <main class="auth">
     <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
     <form id="f" class="card" novalidate>
-      <h1>${reg ? "إنشاء حساب مريض" : "تسجيل الدخول"}</h1>
-      ${reg ? `<label>الاسم الكامل<input name="name" autocomplete="name" required></label>` : ""}
+      <h1>تسجيل الدخول</h1>
       <label>رقم الهاتف أو البريد الإلكتروني
         <input name="id" dir="ltr" inputmode="email" autocomplete="username" required></label>
-      ${reg ? `<label>رقم الهاتف (اختياري عند التسجيل بالبريد)
-        <input name="phone" dir="ltr" inputmode="tel" autocomplete="tel"></label>` : ""}
       <label>كلمة المرور
-        <input name="pw" type="password" dir="ltr" minlength="8"
-               autocomplete="${reg ? "new-password" : "current-password"}" required></label>
+        <input name="pw" type="password" dir="ltr" minlength="8" autocomplete="current-password" required></label>
       <p id="msg" class="msg" role="alert">${esc(msg)}</p>
-      <button class="btn" id="go" type="submit">${reg ? "إنشاء الحساب" : "دخول"}</button>
-      ${!reg ? `<a class="switch" href="#/forgot">نسيت كلمة المرور؟</a>` : ""}
-      <a class="switch" href="#/${reg ? "login" : "register"}">${reg ? "لدي حساب، تسجيل الدخول" : "مريض جديد؟ أنشئ حساباً"}</a>
+      <button class="btn" id="go" type="submit">دخول</button>
+      <a class="switch" href="#/forgot">نسيت كلمة المرور؟</a>
+      <a class="switch" href="#/register">حساب جديد؟ أنشئه الآن</a>
       <a class="switch" href="#/">تصفح الدليل دون حساب</a>
     </form>
   </main>`;
@@ -205,31 +198,139 @@ function viewAuth(mode) {
     const email = identifierToEmail(v.id || "");
     if (!email) return setMsg("أدخل رقم هاتف صحيحاً أو بريداً إلكترونياً صحيحاً.");
     if ((v.pw || "").length < 8) return setMsg("كلمة المرور 8 أحرف على الأقل.");
-    if (reg && (v.name || "").trim().length < 2) return setMsg("اكتب اسمك الكامل.");
+    btn.disabled = true;
+    setMsg("");
+    const { error } = await sb.auth.signInWithPassword({ email, password: v.pw });
+    btn.disabled = false;
+    if (error) setMsg(arError(error));
+  });
+}
+
+function viewRegister() {
+  const msg = flash;
+  flash = "";
+  const facility = regKind === "facility";
+  app.innerHTML = `
+  <main class="auth">
+    <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
+    <div class="tabs" id="rk">
+      <button type="button" class="tab ${!facility ? "on" : ""}" data-k="patient">مريض</button>
+      <button type="button" class="tab ${facility ? "on" : ""}" data-k="facility">منشأة طبية</button>
+    </div>
+    <form id="f" class="card" novalidate>
+      <h1>${facility ? "طلب تسجيل منشأة" : "إنشاء حساب مريض"}</h1>
+      ${facility ? `
+        <label>اسم المنشأة<input name="fname" required></label>
+        <label>نوع المنشأة<select name="ftype">
+          <option value="hospital">مستشفى</option><option value="clinic">عيادة</option><option value="dispensary">مستوصف</option>
+        </select></label>
+        <label>اسمك الكامل (المسؤول عن الطلب)<input name="name" autocomplete="name" required></label>
+        <label>البريد الإلكتروني (إلزامي للمنشآت)
+          <input name="id" type="email" dir="ltr" autocomplete="username" required></label>
+        <label>رقم تواصل المنشأة (اختياري)<input name="phone" dir="ltr" inputmode="tel"></label>`
+        : `
+        <label>الاسم الكامل<input name="name" autocomplete="name" required></label>
+        <label>رقم الهاتف أو البريد الإلكتروني
+          <input name="id" dir="ltr" inputmode="email" autocomplete="username" required></label>
+        <label>رقم الهاتف (اختياري عند التسجيل بالبريد)
+          <input name="phone" dir="ltr" inputmode="tel" autocomplete="tel"></label>`}
+      <label>كلمة المرور
+        <input name="pw" type="password" dir="ltr" minlength="8" autocomplete="new-password" required></label>
+      <p id="msg" class="msg" role="alert">${esc(msg)}</p>
+      <button class="btn" id="go" type="submit">${facility ? "إرسال طلب التسجيل" : "إنشاء الحساب"}</button>
+      <a class="switch" href="#/login">لدي حساب، تسجيل الدخول</a>
+      <a class="switch" href="#/">تصفح الدليل دون حساب</a>
+    </form>
+  </main>`;
+
+  app.querySelectorAll("#rk .tab").forEach((b) =>
+    b.addEventListener("click", () => {
+      regKind = b.dataset.k;
+      viewRegister();
+    })
+  );
+
+  const f = document.getElementById("f");
+  const msgEl = document.getElementById("msg");
+  const btn = document.getElementById("go");
+  const setMsg = (t, ok = false) => {
+    msgEl.textContent = t;
+    msgEl.className = "msg" + (ok ? " ok" : "");
+  };
+
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(f));
+    const name = (v.name || "").trim();
+    if (name.length < 2) return setMsg("اكتب اسمك الكامل.");
+    if ((v.pw || "").length < 8) return setMsg("كلمة المرور 8 أحرف على الأقل.");
+
+    let email, phone;
+    if (facility) {
+      const raw = (v.id || "").trim();
+      if (!isEmail(raw)) return setMsg("أدخل بريداً إلكترونياً صحيحاً (إلزامي لتسجيل منشأة طبية).");
+      if ((v.fname || "").trim().length < 2) return setMsg("اكتب اسم المنشأة.");
+      email = raw.toLowerCase();
+      phone = v.phone ? normalizePhone(v.phone) : null;
+    } else {
+      email = identifierToEmail(v.id || "");
+      if (!email) return setMsg("أدخل رقم هاتف صحيحاً أو بريداً إلكترونياً صحيحاً.");
+      phone = v.id.includes("@") ? (v.phone ? normalizePhone(v.phone) : null) : normalizePhone(v.id);
+    }
 
     btn.disabled = true;
     setMsg("");
     try {
-      if (reg) {
-        const phone = v.id.includes("@") ? normalizePhone(v.phone) : normalizePhone(v.id);
-        const { data, error } = await sb.auth.signUp({
-          email,
-          password: v.pw,
-          options: { data: { full_name: v.name.trim(), phone: phone || null } },
-        });
-        if (error) throw error;
+      const { data, error } = await sb.auth.signUp({
+        email,
+        password: v.pw,
+        options: { data: { full_name: name, phone: phone || null } },
+      });
+      if (error) throw error;
+
+      if (facility) {
         if (!data.session) {
-          setMsg("تم إنشاء الحساب. إن لم تدخل تلقائياً فسجّل الدخول (وتأكد من تعطيل تأكيد البريد في Supabase).", true);
+          setMsg("تم إنشاء الحساب. سجّل الدخول به ثم أعد إرسال طلب تسجيل المنشأة من هنا.", true);
+          return;
         }
-      } else {
-        const { error } = await sb.auth.signInWithPassword({ email, password: v.pw });
-        if (error) throw error;
+        const { error: rerr } = await sb.rpc("request_hospital_registration", {
+          p_name: v.fname.trim(),
+          p_facility_type: v.ftype,
+          p_phone: phone || null,
+        });
+        if (rerr) throw rerr;
+        pendingScreen = true;
+        viewFacilityPending(v.fname.trim(), FTYPE_LABEL[v.ftype] || "");
+        return;
+      }
+      if (!data.session) {
+        setMsg("تم إنشاء الحساب. إن لم تدخل تلقائياً فسجّل الدخول (وتأكد من تعطيل تأكيد البريد في Supabase).", true);
       }
     } catch (err) {
-      setMsg(arError(err));
+      setMsg(err?.message?.includes("ALREADY_PENDING")
+        ? "لديك طلب تسجيل منشأة قيد المراجعة مسبقاً."
+        : arError(err));
     } finally {
       btn.disabled = false;
     }
+  });
+}
+
+// شاشة تأكيد ثابتة بعد إرسال طلب المنشأة، لا يزيحها التوجيه التلقائي لحساب "مريض" المؤقت
+function viewFacilityPending(name, typeLabel) {
+  app.innerHTML = `
+  <main class="auth">
+    <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
+    <div class="card">
+      <h1>✅ تم استلام طلبك</h1>
+      <p>طلب تسجيل ${esc(typeLabel)} <b>${esc(name)}</b> قيد المراجعة الآن من إدارة المنصة.</p>
+      <p class="mut">سيصلك إشعار فور اعتماده، وتتحول لوحتك تلقائياً إلى لوحة إدارة المنشأة.</p>
+      <button class="btn" id="cont" type="button">متابعة إلى حسابي</button>
+    </div>
+  </main>`;
+  app.querySelector("#cont").addEventListener("click", () => {
+    pendingScreen = false;
+    location.hash = "#/app";
   });
 }
 
@@ -291,305 +392,53 @@ async function loadProfile(uid) {
   }
   return null;
 }
-async function loadStaffMemberships(uid) {
-  return await sb
-    .from("hospital_staff")
-    .select("hospital_id, staff_role")
-    .eq("user_id", uid)
-    .eq("is_active", true)
-    .in("staff_role", ["hospital_admin", "receptionist"]);
-}
+
 let routeToken = 0;
 
-
 async function openPanel(session, hash, stale) {
-  
-
-  if (stale()) return;
-
-  if (!p || !p.is_active) {
-    flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم.";
-    await sb.auth.signOut();
-    return;
-  }
-
-  const logout = async () => {
-    await sb.auth.signOut();
-    location.hash = "#/login";
-  };
-
-  // مالك المنصة
-  if (p.role === "super_admin") {
-    if (hash !== "app/owner") {
-      location.hash = "#/app/owner";
-      return;
-    }
-    return renderOwnerPanel({ sb, app, stale, logout }, p);
-  }
-
-  // قراءة عضويات الموظفين
-  const { data: memberships, error } =
-    await loadStaffMemberships(p.id);
-
-  if (stale()) return;
-
-  if (error) {
-    app.innerHTML = `
-      <main class="wrap">
-        <section class="card">
-          <h2>تعذر التحقق من صلاحيات الحساب</h2>
-          <p>تحقق من الإنترنت ثم أعد المحاولة.</p>
-          <button class="btn" onclick="location.reload()">
-            إعادة المحاولة
-          </button>
-        </section>
-      </main>`;
-    return;
-  }
-
-  const staff = memberships || [];
-  const parts = hash.split("/");
-  const selectedHospitalId = parts[2] || null;
-
-  let membership = null;
-
-  // إذا كان الحساب مرتبطاً بأكثر من منشأة
-  if (staff.length > 1) {
-    membership = staff.find(
-      (s) => s.hospital_id === selectedHospitalId
-    );
-
-    // لم يتم اختيار منشأة أو الاختيار غير صالح
-    if (!membership) {
-      const ids = [...new Set(staff.map((s) => s.hospital_id))];
-
-      const { data: hospitals, error: he } = await sb
-        .from("hospitals")
-        .select("id, name_ar")
-        .in("id", ids);
-
-      if (stale()) return;
-
-      if (he || !hospitals) {
-        app.innerHTML = `
-          <main class="wrap">
-            <section class="card">
-              <p>تعذر تحميل قائمة المنشآت.</p>
-              <button class="btn" onclick="location.reload()">
-                إعادة المحاولة
-              </button>
-            </section>
-          </main>`;
-        return;
-      }
-
-      app.innerHTML = `
-        <header class="top">
-          <span class="brand">TABEEB | طبيب</span>
-          <button class="ghost" id="out" type="button">خروج</button>
-        </header>
-        <main class="wrap">
-          <section class="card">
-            <h2>اختر المنشأة</h2>
-            <p>حسابك مرتبط بأكثر من منشأة. اختر المنشأة التي تريد إدارتها.</p>
-            <div class="list">
-              ${hospitals.map((h) => {
-                const m = staff.find((s) => s.hospital_id === h.id);
-                const roleName = m?.staff_role === "hospital_admin"
-                  ? "مدير المستشفى"
-                  : "موظف استقبال";
-
-                return `
-                  <button class="card" type="button"
-                    data-hospital="${esc(h.id)}"
-                    data-role="${esc(m?.staff_role || "")}">
-                    <strong>${esc(h.name_ar || "منشأة")}</strong>
-                    <small class="mut">${roleName}</small>
-                  </button>`;
-              }).join("")}
-            </div>
-          </section>
-        </main>`;
-
-      app.querySelector("#out").addEventListener("click", logout);
-
-      app.querySelectorAll("[data-hospital]").forEach((b) => {
-        b.addEventListener("click", () => {
-          const role = b.dataset.role;
-          const id = b.dataset.hospital;
-          location.hash = `#/app/${role === "hospital_admin" ? "hospital" : "reception"}/${id}`;
-        });
-      });
-
-      return;
-    }
-  } else if (staff.length === 1) {
-    membership = staff[0];
-  }
-
-  // تحديد الدور الفعلي
-  let effectiveRole = "patient";
-  let hospitalId = null;
-
-  if (membership) {
-    effectiveRole = membership.staff_role;
-    hospitalId = membership.hospital_id;
-  } else if (p.role === "hospital_admin") {
-    // توافق مؤقت مع حسابات المديرين القديمة
-    effectiveRole = "hospital_admin";
-  }
-
-  const routes = {
-    patient: "app/patient",
-    hospital_admin: "app/hospital",
-    receptionist: "app/reception"
-  };
-
-  const mine = routes[effectiveRole] || routes.patient;
-
-  // التحقق من المسار والمنشأة المختارة
-  if (effectiveRole === "hospital_admin" || effectiveRole === "receptionist") {
-    const expectedHash = hospitalId
-      ? `${mine}/${hospitalId}`
-      : mine;
-
-    if (hash !== expectedHash) {
-      location.hash = "#/" + expectedHash;
-      return;
-    }
-  } else if (hash !== mine) {
-    location.hash = "#/" + mine;
-    return;
-  }
-
-  // فتح لوحة مدير المستشفى
-  if (effectiveRole === "hospital_admin") {
-    return renderHospitalAdmin(
-      { sb, app, stale, logout, hospital_id: hospitalId },
-      p
-    );
-  }
-
-  // فتح لوحة الاستقبال
-  if (effectiveRole === "receptionist") {
-    return renderReceptionPanel(
-      { sb, app, stale, logout, hospital_id: hospitalId },
-      p
-    );
-  }
-
-  // فتح حساب المريض
-  return renderPatient(
-    { sb, app, stale, logout, normalizePhone },
-    p
-  );
-}
-
   const p = await loadProfile(session.user.id);
-
   if (stale()) return;
-
   if (!p || !p.is_active) {
     flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم.";
     await sb.auth.signOut();
     return;
   }
-
-  const logout = async () => {
-    await sb.auth.signOut();
-    location.hash = "#/login";
-  };
-
-  // مالك المنصة
+  const mine = "app/" + ROLE_ROUTE[p.role];
+  if (hash !== mine) {
+    location.hash = "#/" + mine; // يعيد استدعاء route بعد hashchange
+    return;
+  }
+  if (p.role === "hospital_admin") {
+    const logout = async () => {
+      await sb.auth.signOut();
+      location.hash = "#/login";
+    };
+    return renderHospitalAdmin({ sb, app, stale, logout }, p);
+  }
   if (p.role === "super_admin") {
-    if (hash !== "app/owner") {
-      location.hash = "#/app/owner";
-      return;
-    }
+    const logout = async () => {
+      await sb.auth.signOut();
+      location.hash = "#/login";
+    };
     return renderOwnerPanel({ sb, app, stale, logout }, p);
   }
-
-  // قراءة عضويات الموظفين
-  const { data: memberships, error } =
-    await loadStaffMemberships(p.id);
-
-  if (stale()) return;
-
-  if (error) {
-    app.innerHTML = `
-      <main class="wrap">
-        <section class="card">
-          <h2>تعذر التحقق من صلاحيات الحساب</h2>
-          <p>تحقق من الإنترنت ثم أعد المحاولة.</p>
-          <button class="btn" onclick="location.reload()">
-            إعادة المحاولة
-          </button>
-        </section>
-      </main>`;
-    return;
+  if (p.role === "receptionist") {
+    const logout = async () => {
+      await sb.auth.signOut();
+      location.hash = "#/login";
+    };
+    return renderReceptionPanel({ sb, app, stale, logout }, p);
   }
-
-  const staff = memberships || [];
-
-  // منع اختيار منشأة عشوائية
-  if (staff.length > 1) {
-    app.innerHTML = `
-      <main class="wrap">
-        <section class="card">
-          <h2>الحساب مرتبط بأكثر من منشأة</h2>
-          <p>يجب اختيار المنشأة قبل فتح اللوحة.</p>
-          <button class="btn" id="out" type="button">
-            تسجيل الخروج
-          </button>
-        </section>
-      </main>`;
-
-    document.getElementById("out")
-      .addEventListener("click", logout);
-    return;
+  if (p.role === "patient") {
+    const logout = async () => {
+      await sb.auth.signOut();
+      location.hash = "#/login";
+    };
+    return renderPatient({ sb, app, stale, logout, normalizePhone }, p);
   }
-
-  let effectiveRole = "patient";
-
-  if (staff.length === 1) {
-    effectiveRole = staff[0].staff_role;
-  } else if (p.role === "hospital_admin") {
-    // توافق مؤقت مع المديرين القدامى
-    effectiveRole = "hospital_admin";
-  }
-
-  const routes = {
-    patient: "app/patient",
-    hospital_admin: "app/hospital",
-    receptionist: "app/reception"
-  };
-
-  const mine = routes[effectiveRole] || routes.patient;
-
-  if (hash !== mine) {
-    location.hash = "#/" + mine;
-    return;
-  }
-
-  if (effectiveRole === "hospital_admin") {
-    return renderHospitalAdmin(
-      { sb, app, stale, logout },
-      p
-    );
-  }
-
-  if (effectiveRole === "receptionist") {
-    return renderReceptionPanel(
-      { sb, app, stale, logout },
-      p
-    );
-  }
-
-  return renderPatient(
-    { sb, app, stale, logout, normalizePhone },
-    p
-  );
+  viewPanel(p);
 }
+
 async function route() {
   const t = ++routeToken;
   const stale = () => t !== routeToken;
