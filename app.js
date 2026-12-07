@@ -11,13 +11,7 @@ import { flushQueue } from "./idb.js";
 
 const app = document.getElementById("app");
 
-const ROLE_ROUTE = {
-  patient: "patient",
-  super_admin: "owner",
-  hospital_admin: "hospital",
-  doctor: "doctor",
-  receptionist: "reception",
-};
+
 const ROLE_LABEL = {
   patient: "مريض",
   super_admin: "مالك المنصة",
