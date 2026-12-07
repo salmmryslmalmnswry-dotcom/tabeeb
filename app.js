@@ -303,7 +303,7 @@ let routeToken = 0;
 
 
 async function openPanel(session, hash, stale) {
-  const p = await loadProfile(session.user.id);
+  
 
   if (stale()) return;
 
