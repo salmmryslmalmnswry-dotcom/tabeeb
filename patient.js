@@ -279,6 +279,7 @@ export async function renderPatient(ctx, profile) {
       const [ap, rv] = await Promise.all([
         sb.from("appointments")
           .select("id,booking_number,appointment_date,appointment_time,status,doctor_id,hospital_id,doctors(full_name,specialties(name_ar)),hospitals(name_ar,slug)")
+          .eq("patient_id", profile.id) // لا نعتمد على RLS وحدها: موظف المنشأة يرى كل حجوزاتها بحكم صلاحيته
           .order("appointment_date", { ascending: false })
           .order("appointment_time", { ascending: false })
           .limit(60),
