@@ -1,13 +1,18 @@
 // TABEEB | المرحلة 2: تسجيل الدخول والأدوار وحماية المسارات.
 // الحماية الحقيقية في قاعدة البيانات (RLS). هذا الملف يتحكم في العرض فقط.
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import { renderHome, renderSearch, renderHospital, renderDoctor } from "./public.js";
-import { renderHospitalAdmin } from "./hospital.js";
-import { renderBook, renderPatient } from "./patient.js";
-import { renderReceptionPanel, renderDisplay } from "./reception.js";
-import { renderOwnerPanel } from "./owner.js";
 import { flushQueue } from "./idb.js";
+
+// لوحات الأدوار تُحمَّل عند الحاجة فقط، فيصل زائر الدليل العام أسرع (أقل كود يُحمَّل عند أول فتح)
+const lazy = (file, name) => (...args) => import(file).then((m) => m[name](...args));
+const renderHospitalAdmin = lazy("./hospital.js", "renderHospitalAdmin");
+const renderBook = lazy("./patient.js", "renderBook");
+const renderPatient = lazy("./patient.js", "renderPatient");
+const renderReceptionPanel = lazy("./reception.js", "renderReceptionPanel");
+const renderDisplay = lazy("./reception.js", "renderDisplay");
+const renderOwnerPanel = lazy("./owner.js", "renderOwnerPanel");
 
 const app = document.getElementById("app");
 
@@ -26,11 +31,7 @@ const ROLE_LABEL = {
   receptionist: "موظف استقبال",
 };
 const NEXT = {
-  patient: ["البحث عن الأطباء والمستشفيات (المرحلة 3)", "حجز المواعيد (المرحلة 5)", "رمز QR ومتابعة الدور (المرحلة 6)"],
-  hospital_admin: ["إدارة الأطباء والتخصصات والنوبات (المرحلة 4)", "الحجوزات والطوابير (المرحلة 5 و6)", "الإعلانات والتقارير (المرحلة 9)"],
-  doctor: ["جدول الدوام وقائمة الانتظار (المرحلة 7)"],
-  receptionist: ["مسح QR وتسجيل الحضور (المرحلة 6 و7)"],
-  super_admin: ["إدارة المستشفيات والاشتراكات (المرحلة 8)", "الإعلانات والتقييمات (المرحلة 9)"],
+  doctor: ["جدول الدوام وقائمة الانتظار — قيد التجهيز، وسيظهر هنا فور تفعيله"],
 };
 
 const esc = (s) =>
@@ -353,7 +354,7 @@ function viewPanel(p) {
       </form>
     </section>
     <section class="card">
-      <h2>الأقسام القادمة</h2>
+      <h2>قريباً</h2>
       <ul class="next">${next}</ul>
     </section>
   </main>`;

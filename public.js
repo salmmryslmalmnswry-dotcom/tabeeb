@@ -41,15 +41,17 @@ async function must(p) {
 }
 
 function header(ctx) {
-  return `<header class="top">
+  return `<header class="top pub">
     <a class="brand" href="#/">TABEEB | طبيب</a>
     <nav>${ctx.session ? `<a class="navlink" href="#/app">حسابي</a>` : `<a class="navlink" href="#/login">دخول</a>`}</nav>
   </header>`;
 }
 
+const SKELETON = `<div class="skel" aria-busy="true" aria-label="جارٍ التحميل"><i class="h"></i><i></i><i></i><i></i></div>`;
+
 const FOOTER = `<footer class="foot">
   <a href="privacy.html">سياسة الخصوصية</a> · <a href="terms.html">شروط الاستخدام</a>
-  <p>© 2026 TABEEB</p></footer>`;
+  <p><bdi dir="ltr">© 2026 TABEEB</bdi></p></footer>`;
 
 function shell(ctx, inner) {
   ctx.app.innerHTML = header(ctx) + `<main class="wrap">${inner}</main>` + FOOTER;
@@ -77,7 +79,7 @@ const badge = (status) => {
   return `<span class="badge ${cls}">${label}</span>`;
 };
 
-const fee = (v) => (v == null ? "" : `<span class="fee">${Number(v)} $</span>`);
+const fee = (v) => (v == null ? "" : `<span class="fee">$${Number(v)}</span>`);
 
 function doctorCard(d, status) {
   const h = d.hospitals || {};
@@ -154,7 +156,7 @@ const section = (title, html) => (html ? `<h2 class="sec">${title}</h2>${html}` 
 // =====================================================================
 export async function renderHome(ctx) {
   const { sb, stale } = ctx;
-  shell(ctx, `<p class="loading">جارٍ التحميل…</p>`);
+  shell(ctx, SKELETON);
   try {
     const [specs, cities, featured, ads, grouped] = await Promise.all([
       cachedRef(sb, "specs", "specialties", "id,name_ar"),
