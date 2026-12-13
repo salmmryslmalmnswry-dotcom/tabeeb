@@ -1,4 +1,5 @@
 // TABEEB | المرحلة 5: حجز المريض + لوحة المريض (حجوزاتي، الإشعارات، حسابي).
+import { cacheGet, cacheSet, cacheClear } from "./idb.js";
 // قواعد الحجز (الحدود، التكرار، التزامن) تُنفَّذ كلها في قاعدة البيانات؛ الواجهة تعرض فقط.
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -124,7 +125,7 @@ export async function renderBook(ctx, doctorId, oldId) {
       <section class="card">
         <h2>${esc(d.full_name)}</h2>
         <small class="mut">${esc(d.specialties?.name_ar || "")} · ${esc(d.hospitals.name_ar)}</small>
-        ${d.consultation_fee != null ? `<p class="info">سعر الكشف: ${Number(d.consultation_fee)} $</p>` : ""}
+        ${d.consultation_fee != null ? `<p class="info">سعر الكشف: <bdi dir="ltr">$${Number(d.consultation_fee)}</bdi></p>` : ""}
       </section>
       ${oldId ? `<div class="banner">أنت تعيد جدولة حجز قائم. سيُلغى الحجز القديم عند تأكيد الجديد.</div>` : ""}
       <div id="steps"></div>`);
@@ -224,7 +225,12 @@ export async function renderBook(ctx, doctorId, oldId) {
 // لوحة المريض
 // =====================================================================
 export async function renderPatient(ctx, profile) {
-  const { sb, app, stale, logout, normalizePhone } = ctx;
+  const { sb, app, stale, normalizePhone } = ctx;
+  // عند الخروج نمسح النسخة المحلية من الحجوزات (حماية الخصوصية على الأجهزة المشتركة)
+  const logout = async () => {
+    await cacheClear();
+    return ctx.logout();
+  };
   let tab = "appts";
   let seq = 0;
   let pollTimer = null;
@@ -256,24 +262,40 @@ export async function renderPatient(ctx, profile) {
     box.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
     try {
       await { appts, notes, acct }[tab](box, ok);
-    } catch {
-      if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
+    } catch (e) {
+      console.error("patient tab error:", e);
+      // رمز الخطأ التقني (صغير) يساعد على التشخيص دون كشف بيانات حساسة
+      const code = String(e?.code || e?.message || "").slice(0, 120);
+      if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p>${code ? `<small class="mut" dir="ltr">${esc(code)}</small>` : ""}</div>`;
     }
   }
 
   async function appts(box, ok) {
-    const [ap, rv] = await Promise.all([
-      sb.from("appointments")
-        .select("id,booking_number,appointment_date,appointment_time,status,doctor_id,hospital_id,doctors(full_name,specialties(name_ar)),hospitals(name_ar,slug)")
-        .order("appointment_date", { ascending: false })
-        .order("appointment_time", { ascending: false })
-        .limit(60),
-      sb.from("reviews").select("appointment_id").eq("patient_id", profile.id).limit(500),
-    ]);
-    if (ap.error) throw ap.error;
+    // آخر نسخة ناجحة تُحفظ محلياً (باسم هذا المستخدم) لعرضها عند انقطاع الإنترنت فقط
+    const cacheKey = "appts:" + profile.id;
+    let offline = false;
+    let data, reviewed;
+    try {
+      const [ap, rv] = await Promise.all([
+        sb.from("appointments")
+          .select("id,booking_number,appointment_date,appointment_time,status,doctor_id,hospital_id,doctors(full_name,specialties(name_ar)),hospitals(name_ar,slug)")
+          .order("appointment_date", { ascending: false })
+          .order("appointment_time", { ascending: false })
+          .limit(60),
+        sb.from("reviews").select("appointment_id").eq("patient_id", profile.id).limit(500),
+      ]);
+      if (ap.error) throw ap.error;
+      data = ap.data || [];
+      reviewed = new Set((rv.data || []).map((r) => r.appointment_id));
+      cacheSet(cacheKey, { data, reviewed: [...reviewed] });
+    } catch (e) {
+      const c = navigator.onLine ? null : await cacheGet(cacheKey);
+      if (!c) throw e;
+      offline = true;
+      data = c.value.data;
+      reviewed = new Set(c.value.reviewed);
+    }
     if (!ok()) return;
-    const data = ap.data;
-    const reviewed = new Set((rv.data || []).map((r) => r.appointment_id));
 
     const today = iso(new Date());
     const live = ["confirmed", "checked_in", "in_consultation"];

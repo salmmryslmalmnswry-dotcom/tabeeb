@@ -50,6 +50,10 @@ export async function cacheGet(key) {
   return typeof row === "function" ? row() : undefined;
 }
 
+export async function cacheClear() {
+  return tx("cache", "readwrite", (s) => s.clear());
+}
+
 // ---------------- طابور حضور دون إنترنت ----------------
 // عنصر الطابور: { client_op_id, token|booking_number, queued_at (ISO), status: 'pending'|'failed', error? }
 export async function queueCheckin(item) {
