@@ -73,7 +73,9 @@ function arError(err) {
   if (m.includes("rate limit") || m.includes("too many")) return "محاولات كثيرة، انتظر قليلاً ثم أعد المحاولة.";
   if (m.includes("email not confirmed")) return "الحساب يحتاج تأكيداً. راجع إعدادات تأكيد البريد في Supabase.";
   if (m.includes("failed to fetch") || m.includes("network")) return "تعذر الاتصال. تحقق من الإنترنت.";
-  return "حدث خطأ غير متوقع. حاول مرة أخرى.";
+  const code = err?.status || err?.code || "";
+  console.error("auth error:", err);
+  return "حدث خطأ غير متوقع. حاول مرة أخرى." + (code ? ` (رمز: ${code}${err?.message ? " - " + String(err.message).slice(0, 80) : ""})` : "");
 }
 
 let flash = "";
@@ -385,9 +387,11 @@ function viewPanel(p) {
 }
 
 // ---------- الملف الشخصي والتوجيه ----------
+let profileErr = "";
 async function loadProfile(uid) {
   for (let i = 0; i < 3; i++) {
-    const { data } = await sb.from("profiles").select("id, full_name, phone, role, is_active").eq("id", uid).maybeSingle();
+    const { data, error } = await sb.from("profiles").select("id, full_name, phone, role, is_active").eq("id", uid).maybeSingle();
+    if (error) { console.error("profile load error:", error); profileErr = ` (رمز: ${error.status || error.code || "?"} - ${String(error.message || "").slice(0, 80)})`; }
     if (data) return data;
     await new Promise((r) => setTimeout(r, 400));
   }
@@ -400,7 +404,7 @@ async function openPanel(session, hash, stale) {
   const p = await loadProfile(session.user.id);
   if (stale()) return;
   if (!p || !p.is_active) {
-    flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم.";
+    flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم." + profileErr;
     await sb.auth.signOut();
     return;
   }
@@ -479,7 +483,7 @@ async function route() {
     const p = await loadProfile(session.user.id);
     if (stale()) return;
     if (!p || !p.is_active) {
-      flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم.";
+      flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم." + profileErr;
       await sb.auth.signOut();
       return;
     }
