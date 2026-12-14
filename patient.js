@@ -1,5 +1,6 @@
 // TABEEB | المرحلة 5: حجز المريض + لوحة المريض (حجوزاتي، الإشعارات، حسابي).
 import { cacheGet, cacheSet, cacheClear } from "./idb.js";
+import { pushState, enablePush, disablePush } from "./push.js";
 // قواعد الحجز (الحدود، التكرار، التزامن) تُنفَّذ كلها في قاعدة البيانات؛ الواجهة تعرض فقط.
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -229,6 +230,8 @@ export async function renderPatient(ctx, profile) {
   // عند الخروج نمسح النسخة المحلية من الحجوزات (حماية الخصوصية على الأجهزة المشتركة)
   const logout = async () => {
     await cacheClear();
+    // نلغي اشتراك الإشعارات لهذا الجهاز قبل الخروج حتى لا تصل إشعارات هذا الحساب لمن يستخدم الجهاز بعده
+    try { await disablePush(sb); } catch {}
     return ctx.logout();
   };
   let tab = "appts";
@@ -388,6 +391,35 @@ export async function renderPatient(ctx, profile) {
     );
   }
 
+  async function pushUi(el) {
+    const st = await pushState();
+    if (st === "unsupported") {
+      el.innerHTML = `<p class="info">متصفحك لا يدعم الإشعارات خارج الموقع. على الآيفون أضف الموقع للشاشة الرئيسية أولاً.</p>`;
+      return;
+    }
+    if (st === "denied") {
+      el.innerHTML = `<p class="info">الإشعارات محجوبة لهذا الموقع. فعّلها من إعدادات المتصفح ثم ارجع هنا.</p>`;
+      return;
+    }
+    el.innerHTML = `<strong>إشعارات خارج الموقع</strong>
+      <p class="info">${st === "on" ? "مفعّلة على هذا الجهاز: تصلك تنبيهات الحجز حتى والموقع مغلق." : "فعّلها ليصلك تنبيه على جهازك حتى والموقع مغلق."}</p>
+      <button class="${st === "on" ? "ghost" : "btn"} wide" id="pushbtn" type="button">${st === "on" ? "إيقاف الإشعارات" : "تفعيل الإشعارات"}</button>
+      <p class="msg" id="pushmsg" role="alert"></p>`;
+    const btn = el.querySelector("#pushbtn");
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        if (st === "on") await disablePush(sb);
+        else await enablePush(sb, profile.id);
+        pushUi(el);
+      } catch (e) {
+        console.error(e);
+        btn.disabled = false;
+        el.querySelector("#pushmsg").textContent = e.message === "denied" ? "لم يُمنح الإذن." : "تعذر التفعيل. حاول مرة أخرى.";
+      }
+    });
+  }
+
   async function notes(box, ok) {
     const { data, error } = await sb
       .from("notifications").select("id,title,body,is_read,created_at")
@@ -396,12 +428,14 @@ export async function renderPatient(ctx, profile) {
     if (!ok()) return;
     const unread = data.some((n) => !n.is_read);
     box.innerHTML = `
+      <div class="card" id="pushbox"></div>
       ${unread ? `<button class="ghost wide" id="readall" type="button">تعليم الكل كمقروء</button>` : ""}
       ${data.length ? data.map((n) => `<div class="card ${n.is_read ? "" : "unread"}">
         <strong>${esc(n.title)}</strong>
         ${n.body ? `<p class="info">${esc(n.body)}</p>` : ""}
         <small class="mut">${esc(new Date(n.created_at).toLocaleString("ar"))}</small></div>`).join("")
         : `<div class="card empty"><p>لا توجد إشعارات.</p></div>`}`;
+    pushUi(box.querySelector("#pushbox"));
     box.querySelector("#readall")?.addEventListener("click", async () => {
       const { error: er } = await sb.from("notifications").update({ is_read: true }).eq("is_read", false);
       if (er) return toast("تعذر التحديث", false);

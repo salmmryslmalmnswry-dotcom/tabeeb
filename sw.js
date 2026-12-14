@@ -1,13 +1,13 @@
 // TABEEB | المرحلة 10: Service Worker — يخزّن ملفات التطبيق (الهيكل) ليعمل عند فتحه دون إنترنت.
 // لا يتدخل في طلبات Supabase (بيانات حيّة). المكتبات والخطوط تُخزَّن وقت التشغيل.
 // غيّر رقم الإصدار عند تحديث الملفات لإجبار المتصفح على تنزيل النسخة الجديدة.
-const CACHE = "tabeeb-shell-v3";
+const CACHE = "tabeeb-shell-v4";
 const CDN_CACHE = "tabeeb-cdn-v1";
 // مكتبات خارجية ثابتة الإصدار وخطوط: نخزنها ليفتح التطبيق دون إنترنت (supabase-js كان يمنع الفتح دون اتصال)
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];
 const SHELL = [
   "./", "./index.html", "./config.js", "./app.js", "./public.js", "./patient.js",
-  "./hospital.js", "./owner.js", "./reception.js", "./idb.js", "./map.js", "./styles.css",
+  "./hospital.js", "./owner.js", "./reception.js", "./idb.js", "./map.js", "./push.js", "./styles.css",
   "./privacy.html", "./terms.html", "./logo.jpg", "./manifest.json", "./icon-192.png", "./icon-512.png",
 ];
 
@@ -61,6 +61,35 @@ self.addEventListener("fetch", (e) => {
         })
         .catch(() => cached);
       return cached || fetchNew; // الملفات المخزنة تظهر فوراً، وتتحدث في الخلفية لزيارة لاحقة
+    })
+  );
+});
+
+// إشعارات خارج الموقع: تصل من Edge Function باسم send-push حتى والتطبيق مغلق
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(
+    self.registration.showNotification(d.title || "TABEEB | طبيب", {
+      body: d.body || "",
+      icon: "./icon-192.png",
+      badge: "./icon-192.png",
+      dir: "rtl",
+      lang: "ar",
+      data: { url: d.url || "./" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const target = new URL(e.notification.data?.url || "./", self.registration.scope).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.startsWith(self.registration.scope) && "focus" in c) return c.focus();
+      }
+      return self.clients.openWindow(target);
     })
   );
 });
