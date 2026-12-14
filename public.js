@@ -1,5 +1,7 @@
 // TABEEB | المرحلة 3: الصفحات العامة (تعمل بدون تسجيل دخول).
 // القراءة تتم بصلاحية الزائر (anon) وتحكمها سياسات RLS في قاعدة البيانات.
+import { showMap, validCoords, openLink, directionsLink } from "./map.js";
+
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeUrl = (u) => (typeof u === "string" && /^https:\/\//i.test(u) ? u : "");
@@ -355,7 +357,7 @@ export async function renderHospital(ctx, slug) {
           .eq("hospital_id", h.id).eq("is_active", true).order("full_name")
       ),
       publicAds(sb, (q) => q.eq("hospital_id", h.id)),
-      must(sb.from("hospital_branches").select("id,name_ar,address,phone").eq("hospital_id", h.id).eq("is_active", true)),
+      must(sb.from("hospital_branches").select("id,name_ar,address,phone,lat,lng").eq("hospital_id", h.id).eq("is_active", true)),
       must(sb.from("reviews").select("rating").eq("hospital_id", h.id).eq("status", "approved").limit(500)),
     ]);
     const st = await statusMap(sb, docs.map((d) => d.id));
@@ -364,7 +366,7 @@ export async function renderHospital(ctx, slug) {
     const place = [h.cities?.name_ar, h.areas?.name_ar, h.address].filter(Boolean).join("، ");
     const cover = safeUrl((h.cover_urls || [])[0]);
     const avg = revs.length ? (revs.reduce((s, r) => s + r.rating, 0) / revs.length).toFixed(1) : null;
-    const hasMap = typeof h.lat === "number" && typeof h.lng === "number";
+    const hasMap = validCoords(h.lat, h.lng);
     const hours =
       h.working_hours && typeof h.working_hours === "object"
         ? Object.entries(h.working_hours).filter(([, v]) => typeof v === "string")
@@ -396,14 +398,39 @@ export async function renderHospital(ctx, slug) {
         ${h.description ? `<p>${esc(h.description)}</p>` : ""}
         ${place ? `<p class="info">📍 ${esc(place)}</p>` : ""}
         ${h.phone ? `<p class="info">📞 <a href="tel:${esc(h.phone)}" dir="ltr">${esc(h.phone)}</a></p>` : ""}
-        ${hasMap ? `<p class="info"><a href="https://www.google.com/maps?q=${h.lat},${h.lng}" target="_blank" rel="noopener">عرض الموقع على الخريطة</a></p>` : ""}
       </section>
+      ${hasMap ? `<section class="card mapcard"><h2>الموقع على الخريطة</h2>
+        <div class="map" id="hmap" role="img" aria-label="خريطة موقع ${esc(h.name_ar)}"><p class="mut mapmsg">جارٍ تحميل الخريطة…</p></div>
+        <div class="acts">
+          <a class="ghost sm" href="${directionsLink(h.lat, h.lng)}" target="_blank" rel="noopener">الاتجاهات</a>
+          <a class="ghost sm" href="${openLink(h.lat, h.lng)}" target="_blank" rel="noopener">فتح في خرائط Google</a></div></section>` : ""}
       ${hours.length ? `<section class="card"><h2>ساعات العمل</h2>${hours.map(([k, v]) => `<p class="info">${esc(k)}: ${esc(v)}</p>`).join("")}</section>` : ""}
       ${deptChips ? section("الأقسام والتخصصات", `<div class="chips">${deptChips}</div>`) : ""}
       ${section("الأطباء", docHtml || `<div class="card empty"><p>لم تُضف قائمة الأطباء بعد.</p></div>`)}
-      ${branches.length ? section("الفروع", branches.map((b) => `<div class="card"><strong>${esc(b.name_ar)}</strong><p class="info">${esc(b.address || "")} ${b.phone ? `· <a href="tel:${esc(b.phone)}" dir="ltr">${esc(b.phone)}</a>` : ""}</p></div>`).join("")) : ""}
+      ${branches.length ? section("الفروع", branches.map((b) => `<div class="card"><strong>${esc(b.name_ar)}</strong><p class="info">${esc(b.address || "")} ${b.phone ? `· <a href="tel:${esc(b.phone)}" dir="ltr">${esc(b.phone)}</a>` : ""}${validCoords(b.lat, b.lng) ? ` · <a href="${openLink(b.lat, b.lng)}" target="_blank" rel="noopener">الموقع</a>` : ""}</p></div>`).join("")) : ""}
       ${ads.length ? section("الإعلانات والأخبار", `<div class="ads">${ads.map(adCard).join("")}</div>`) : ""}`
     );
+
+    // الخريطة تُحمَّل حين تقترب من الشاشة فقط (توفيراً للإنترنت)
+    const mapEl = ctx.app.querySelector("#hmap");
+    if (mapEl) {
+      const points = [{ lat: h.lat, lng: h.lng, title: h.name_ar, main: true }].concat(
+        branches.filter((b) => validCoords(b.lat, b.lng)).map((b) => ({ lat: b.lat, lng: b.lng, title: b.name_ar, main: false }))
+      );
+      const start = () =>
+        showMap(mapEl, points).then(() => mapEl.querySelector(".mapmsg")?.remove()).catch(() => {
+          mapEl.innerHTML = `<p class="mut mapmsg">تعذر تحميل الخريطة، استخدم الأزرار أدناه.</p>`;
+        });
+      if ("IntersectionObserver" in window) {
+        const io = new IntersectionObserver((es) => {
+          if (es.some((e) => e.isIntersecting)) {
+            io.disconnect();
+            start();
+          }
+        }, { rootMargin: "200px" });
+        io.observe(mapEl);
+      } else start();
+    }
   } catch {
     if (!stale()) fail(ctx);
   }

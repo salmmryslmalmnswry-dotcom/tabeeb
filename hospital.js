@@ -1,6 +1,7 @@
 // TABEEB | المرحلة 4: لوحة مدير المستشفى (الأطباء، النوبات، الإعدادات، الاشتراك).
 // الصلاحيات الفعلية تُفرض في قاعدة البيانات (RLS + الدوال)؛ هذا الملف للعرض والتحكم فقط.
 import { mountReception } from "./reception.js";
+import { pickLocation, parseCoords } from "./map.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -609,6 +610,15 @@ export async function renderHospitalAdmin(ctx, profile) {
       <label>وصف<input name="description" value="${esc(h.description)}"></label>
       <label>رقم التواصل<input name="phone" dir="ltr" inputmode="tel" value="${esc(h.phone)}"></label>
       <label>العنوان<input name="address" value="${esc(h.address)}"></label>
+      <div class="mapbox">
+        <strong>موقع المنشأة على الخريطة</strong>
+        <div class="map" id="pickmap"><p class="mut mapmsg">جارٍ تحميل الخريطة…</p></div>
+        <small class="mut">اضغط على الخريطة أو اسحب العلامة لتحديد الموقع بدقة.</small>
+        <div class="acts"><button type="button" class="ghost sm" id="useloc">📍 استخدم موقعي الحالي</button></div>
+        <label>أو الصق رابط الموقع من خرائط Google
+          <input id="gmlink" dir="ltr" inputmode="url" placeholder="https://www.google.com/maps/…"></label>
+        <p class="msg" id="mapmsg" role="alert"></p>
+      </div>
       <label>خط العرض (Latitude)<input name="lat" dir="ltr" inputmode="decimal" value="${esc(h.lat)}"></label>
       <label>خط الطول (Longitude)<input name="lng" dir="ltr" inputmode="decimal" value="${esc(h.lng)}"></label>
       <label>ساعات العمل (سطر لكل يوم، بصيغة: اليوم: الوقت)
@@ -635,6 +645,51 @@ export async function renderHospitalAdmin(ctx, profile) {
     });
     const f = box.querySelector("#hf");
     const msg = box.querySelector("#hmsg");
+
+    // ---- محدد الموقع على الخريطة ----
+    const mapMsg = box.querySelector("#mapmsg");
+    const fill = (lat, lng) => {
+      f.elements.lat.value = Number(lat).toFixed(6);
+      f.elements.lng.value = Number(lng).toFixed(6);
+      mapMsg.textContent = "";
+    };
+    let picker = null;
+    pickLocation(box.querySelector("#pickmap"), { lat: Number(h.lat), lng: Number(h.lng) }, fill)
+      .then((p) => {
+        picker = p;
+        box.querySelector("#pickmap .mapmsg")?.remove();
+      })
+      .catch(() => {
+        const m = box.querySelector("#pickmap");
+        if (m) m.innerHTML = `<p class="mut mapmsg">تعذر تحميل الخريطة. يمكنك كتابة الإحداثيات يدوياً أدناه.</p>`;
+      });
+    const moveTo = (lat, lng) => {
+      fill(lat, lng);
+      picker?.setPoint(lat, lng);
+    };
+    box.querySelector("#useloc").addEventListener("click", () => {
+      if (!navigator.geolocation) return (mapMsg.textContent = "المتصفح لا يدعم تحديد الموقع.");
+      mapMsg.textContent = "";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => moveTo(pos.coords.latitude, pos.coords.longitude),
+        () => (mapMsg.textContent = "تعذر تحديد موقعك. اسمح للموقع بالوصول إلى الموقع الجغرافي، أو استخدم الخريطة."),
+        { enableHighAccuracy: true, timeout: 15000 }
+      );
+    });
+    box.querySelector("#gmlink").addEventListener("input", (e) => {
+      const v = e.target.value.trim();
+      if (!v) return (mapMsg.textContent = "");
+      const c = parseCoords(v);
+      if (c) moveTo(c.lat, c.lng);
+      else mapMsg.textContent = "لم أجد إحداثيات في هذا الرابط. الروابط المختصرة (maps.app.goo.gl) لا تُقرأ؛ افتحها ثم انسخ الرابط الكامل من شريط العنوان، أو اختر الموقع من الخريطة.";
+    });
+    ["lat", "lng"].forEach((k) =>
+      f.elements[k].addEventListener("change", () => {
+        const lat = Number(f.elements.lat.value), lng = Number(f.elements.lng.value);
+        if (f.elements.lat.value !== "" && f.elements.lng.value !== "") picker?.setPoint(lat, lng);
+      })
+    );
+
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
       const x = Object.fromEntries(new FormData(f));

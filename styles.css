@@ -360,3 +360,13 @@ button, .tb, .tab, .chip, .ghost, .btn { user-select: none; -webkit-user-select:
 
 /* أسماء طويلة أو بلا مسافات لا تكسر البطاقات */
 .dcard strong, .dcard small, .card strong, .rowx span { overflow-wrap: anywhere; }
+
+/* ===== الخرائط ===== */
+.map { height: 240px; border-radius: 12px; overflow: hidden; direction: ltr; position: relative; z-index: 0; isolation: isolate; background: #e3eef6; }
+.map .mapmsg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; text-align: center; padding: 12px; }
+.mapcard .acts, .mapbox .acts { margin-top: 10px; }
+.mapbox { display: grid; gap: 8px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px dashed #cfe0ee; }
+.mapbox .map { height: 280px; }
+.pin span { display: block; width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--blue); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(11, 61, 122, .45); }
+.pin.alt span { background: var(--teal); }
+.leaflet-container { font-family: inherit; }
