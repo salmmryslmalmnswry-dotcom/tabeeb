@@ -2,7 +2,7 @@
 // استبدل الرابط بـ Project URL الخاص بك من: Supabase > Settings > API
 // يشبه: https://abcdxyz.supabase.co
 export const SUPABASE_URL = "https://lznnjybcvxresqeayfwp.supabase.co";
-export const SUPABASE_KEY = "sb_publishable_w2VsCm2KdO1-VtAlEB83ag_zQA8KsDb";
+export const SUPABASE_KEY = "sb_publishable_crqktRN7tyaoHyb1VVSxhw_Qup2gpaR";
 
 // مفتاح VAPID العام لإشعارات الموقع (Web Push). هذا المفتاح عام وآمن بطبيعته.
 // المفتاح الخاص المقابل له يُحفظ فقط داخل Supabase Edge Function (سري تماماً، لا يظهر هنا أبداً).
