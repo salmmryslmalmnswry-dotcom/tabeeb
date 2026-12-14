@@ -263,12 +263,40 @@ export async function renderSearch(ctx) {
       f.elements.spec.hidden = filters.tab !== "doctors";
     };
 
+    const load = (off) => (filters.tab === "doctors" ? doctorResults(sb, off) : hospitalResults(sb, off));
+    // زر «عرض المزيد»: يجلب الدفعة التالية ويضيفها تحت النتائج الحالية
+    const bindMore = (my) => {
+      const btn = res.querySelector("#more");
+      if (!btn) return;
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        btn.textContent = "جارٍ التحميل…";
+        try {
+          const p = await load(Number(btn.dataset.next));
+          if (my !== seq || stale()) return;
+          res.querySelector(".list").insertAdjacentHTML("beforeend", p.html);
+          if (p.more) {
+            btn.dataset.next = p.next;
+            btn.disabled = false;
+            btn.textContent = "عرض المزيد";
+          } else btn.remove();
+        } catch {
+          btn.disabled = false;
+          btn.textContent = "تعذر التحميل، اضغط للمحاولة";
+        }
+      });
+    };
+
     const run = async () => {
       const my = ++seq;
       res.innerHTML = `<p class="loading">جارٍ البحث…</p>`;
       try {
-        const html = filters.tab === "doctors" ? await doctorResults(sb) : await hospitalResults(sb);
-        if (my === seq && !stale()) res.innerHTML = html;
+        const p = await load(0);
+        if (my !== seq || stale()) return;
+        res.innerHTML = p.count
+          ? `<div class="list">${p.html}</div>${p.more ? `<button class="ghost wide" id="more" type="button" data-next="${p.next}">عرض المزيد</button>` : ""}`
+          : `<div class="card empty"><p>لا توجد نتائج مطابقة.</p></div>`;
+        bindMore(my);
       } catch {
         if (my === seq && !stale()) res.innerHTML = `<div class="card empty"><p>تعذر تحميل النتائج.</p></div>`;
       }
@@ -302,39 +330,48 @@ export async function renderSearch(ctx) {
   }
 }
 
-async function doctorResults(sb) {
+const PAGE = 20;
+
+// نطلب PAGE+1 صفاً: الصف الزائد يدل على وجود دفعة تالية دون استعلام عدّ منفصل
+async function doctorResults(sb, offset = 0) {
   let q = sb
     .from("doctors")
     .select("id,full_name,photo_url,consultation_fee,specialties(name_ar),hospitals!inner(slug,name_ar,city_id,status)")
     .eq("is_active", true)
     .eq("hospitals.status", "active")
     .order("full_name")
-    .limit(40);
+    .order("id")
+    .range(offset, offset + PAGE);
   if (filters.q.trim()) q = q.ilike("full_name", `%${clean(filters.q)}%`);
   if (filters.city) q = q.eq("hospitals.city_id", Number(filters.city));
   if (filters.spec) q = q.eq("specialty_id", Number(filters.spec));
-  const docs = await must(q);
-  if (!docs.length) return `<div class="card empty"><p>لا توجد نتائج مطابقة.</p></div>`;
+  const rows = await must(q);
+  const more = rows.length > PAGE;
+  const docs = rows.slice(0, PAGE);
+  if (!docs.length) return { count: 0, html: "", more: false, next: offset };
   const st = await statusMap(sb, docs.map((d) => d.id));
+  // الترتيب حسب الحالة داخل كل دفعة فقط (المتاح أولاً)
   docs.sort(
     (a, b) => STATUS_ORDER.indexOf(st[a.id] || "unavailable") - STATUS_ORDER.indexOf(st[b.id] || "unavailable")
   );
-  return `<div class="list">${docs.map((d) => doctorCard(d, st[d.id] || "unavailable")).join("")}</div>`;
+  return { count: docs.length, html: docs.map((d) => doctorCard(d, st[d.id] || "unavailable")).join(""), more, next: offset + PAGE };
 }
 
-async function hospitalResults(sb) {
+async function hospitalResults(sb, offset = 0) {
   let q = sb
     .from("hospitals")
     .select("id,slug,name_ar,facility_type,logo_url,is_featured,cities(name_ar),areas(name_ar)")
     .eq("status", "active")
     .order("is_featured", { ascending: false })
     .order("name_ar")
-    .limit(40);
+    .order("id")
+    .range(offset, offset + PAGE);
   if (filters.q.trim()) q = q.ilike("name_ar", `%${clean(filters.q)}%`);
   if (filters.city) q = q.eq("city_id", Number(filters.city));
-  const hs = await must(q);
-  if (!hs.length) return `<div class="card empty"><p>لا توجد نتائج مطابقة.</p></div>`;
-  return `<div class="list">${hs.map(hospitalCard).join("")}</div>`;
+  const rows = await must(q);
+  const more = rows.length > PAGE;
+  const hs = rows.slice(0, PAGE);
+  return { count: hs.length, html: hs.map(hospitalCard).join(""), more, next: offset + PAGE };
 }
 
 // =====================================================================
