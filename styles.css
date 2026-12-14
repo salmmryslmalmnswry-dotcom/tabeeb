@@ -246,7 +246,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   background: linear-gradient(135deg, var(--teal), #7ee8f2); box-shadow: 0 0 0 3px rgba(0, 180, 200, .25);
 }
 .navlink { padding: 6px 12px; border-radius: 999px; transition: background .2s var(--ease); }
-.navlink:hover { background: rgba(255, 255, 255, .14); }
 
 /* الهيدر يثبت أعلى الصفحات العامة فقط (اللوحات فيها شريط تبويب ثابت خاص بها) */
 .top.pub { position: sticky; top: 0; z-index: 20; }
@@ -267,15 +266,11 @@ input::placeholder { color: #8a98a8; }
   min-height: 48px; box-shadow: 0 6px 16px rgba(10, 123, 208, .28);
   transition: transform .15s var(--ease), box-shadow .2s var(--ease), filter .2s var(--ease);
 }
-.btn:hover { filter: brightness(1.05); }
 .btn:active { transform: translateY(1px) scale(.99); box-shadow: 0 3px 8px rgba(10, 123, 208, .25); }
 .btn.alt { box-shadow: none; }
 .ghost, .tab, .tb, .chip, .opt { transition: background .2s var(--ease), border-color .2s var(--ease), color .2s var(--ease), transform .15s var(--ease); }
 .ghost { min-height: 38px; }
-.ghost:hover { background: var(--sky); }
-.top .ghost:hover { background: rgba(255, 255, 255, .14); }
 .chip { min-height: 40px; display: inline-flex; align-items: center; }
-.chip:hover { border-color: var(--blue); background: var(--sky); }
 .chip:active, .tb:active, .tab:active, .opt:active { transform: scale(.97); }
 
 /* الصفحة الرئيسية */
@@ -298,7 +293,6 @@ input::placeholder { color: #8a98a8; }
   transition: transform .2s var(--ease), box-shadow .2s var(--ease);
 }
 .dcard::after { content: "\2039"; color: #9db3c6; font-size: 1.6rem; line-height: 1; margin-inline-start: 2px; }
-.dcard:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
 .dcard:active { transform: scale(.99); }
 .dcard strong { color: var(--ink); }
 .fee { direction: ltr; unicode-bidi: isolate; background: var(--sky); padding: 3px 10px; border-radius: 999px; font-size: .9rem; }
@@ -340,3 +334,29 @@ input::placeholder { color: #8a98a8; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ===== لمسات الجوال والثبات (v3) ===== */
+html { -webkit-tap-highlight-color: transparent; }
+body { min-height: 100vh; min-height: 100dvh; }
+.disp { min-height: 100vh; min-height: 100dvh; }
+input, textarea, select { font-size: 16px; } /* أقل من 16 يجعل iOS يكبّر الصفحة عند التركيز */
+button, a, [role="button"], summary { touch-action: manipulation; }
+button, .tb, .tab, .chip, .ghost, .btn { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+/* الحركة عند المرور بالمؤشر تعمل مع الفأرة فقط، فلا تعلق على اللمس */
+@media (hover: hover) and (pointer: fine) {
+  .navlink:hover { background: rgba(255, 255, 255, .14); }
+  .btn:hover { filter: brightness(1.05); }
+  .ghost:hover { background: var(--sky); }
+  .top .ghost:hover { background: rgba(255, 255, 255, .14); }
+  .chip:hover { border-color: var(--blue); background: var(--sky); }
+  .dcard:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+}
+
+/* منع قفز الصفحة أثناء تحميل الصور (حجز المساحة مسبقاً) */
+.hero { aspect-ratio: 1400 / 1045; object-fit: cover; }
+.ad img, .cover { aspect-ratio: 16 / 9; }
+.av { aspect-ratio: 1; }
+
+/* أسماء طويلة أو بلا مسافات لا تكسر البطاقات */
+.dcard strong, .dcard small, .card strong, .rowx span { overflow-wrap: anywhere; }
