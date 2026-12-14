@@ -190,7 +190,7 @@ export async function renderHome(ctx) {
         <h1>كل الأطباء والمستشفيات... في مكان واحد</h1>
         <form id="hs">
           <input name="q" placeholder="ابحث عن طبيب أو مستشفى" autocomplete="off">
-          <select name="city"><option value="">كل المحافظات</option>${cityOpts}</select>
+          <select name="city" aria-label="المحافظة"><option value="">كل المحافظات</option>${cityOpts}</select>
           <div class="row2">
             <button class="btn" name="tab" value="doctors">بحث عن طبيب</button>
             <button class="btn alt" name="tab" value="hospitals">بحث عن مستشفى</button>
@@ -247,8 +247,8 @@ export async function renderSearch(ctx) {
       </div>
       <form id="sf" class="filters" novalidate>
         <input name="q" value="${esc(filters.q)}" placeholder="الاسم" autocomplete="off">
-        <select name="city"><option value="">كل المحافظات</option>${opts(cities, filters.city)}</select>
-        <select name="spec"><option value="">كل التخصصات</option>${opts(specs, filters.spec)}</select>
+        <select name="city" aria-label="المحافظة"><option value="">كل المحافظات</option>${opts(cities, filters.city)}</select>
+        <select name="spec" aria-label="التخصص"><option value="">كل التخصصات</option>${opts(specs, filters.spec)}</select>
       </form>
       <div id="res"></div>`
     );

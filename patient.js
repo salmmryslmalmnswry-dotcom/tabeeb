@@ -242,7 +242,7 @@ export async function renderPatient(ctx, profile) {
   function draw() {
     app.innerHTML = `
     <header class="top">
-      <div><span class="brand">TABEEB | طبيب</span><small>${esc(profile.full_name || "مريض")}</small></div>
+      <div><h1 class="brand">TABEEB | طبيب</h1><small>${esc(profile.full_name || "مريض")}</small></div>
       <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav>
     </header>
     <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>

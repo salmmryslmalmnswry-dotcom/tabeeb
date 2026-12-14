@@ -109,7 +109,7 @@ ul.next { margin: 0; padding-inline-start: 20px; color: var(--muted); }
   display: inline-block; font-size: .78rem; font-weight: 700; border-radius: 999px;
   padding: 1px 10px; margin-top: 4px;
 }
-.badge.ok { background: #e3f6ea; color: var(--ok); }
+.badge.ok { background: #e3f6ea; color: #0f6a31; }
 .badge.warn { background: #fff3d6; color: #8a5a00; }
 .badge.off { background: #eceff3; color: var(--muted); }
 .fee { font-weight: 700; color: var(--navy); white-space: nowrap; }
@@ -173,7 +173,8 @@ a.btn { display: block; text-align: center; text-decoration: none; margin-top: 1
 .opt.on { border-color: var(--blue); background: var(--sky); }
 .opt:disabled { opacity: .5; cursor: not-allowed; }
 .card.unread { border-inline-start: 4px solid var(--teal); }
-a.ghost { text-decoration: none; display: inline-block; }
+a.ghost { text-decoration: none; display: inline-block; color: var(--navy); }
+.top a.ghost { color: #fff; }
 
 /* ===== المرحلة 6: QR والطوابير ===== */
 .qrimg { display: block; margin: 10px auto; width: 240px; max-width: 100%; border: 6px solid #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
@@ -370,3 +371,6 @@ button, .tb, .tab, .chip, .ghost, .btn { user-select: none; -webkit-user-select:
 .pin span { display: block; width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--blue); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(11, 61, 122, .45); }
 .pin.alt span { background: var(--teal); }
 .leaflet-container { font-family: inherit; }
+
+/* عنوان رئيسي دلالي لشريط اللوحة بدون تغيير الشكل */
+.top h1.brand { margin: 0; line-height: inherit; }
