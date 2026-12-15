@@ -25,7 +25,7 @@ const STATUS_ORDER = ["on_duty_now", "available", "daily_full", "booking_paused"
 const DOC_SELECT = "id,full_name,photo_url,consultation_fee,specialties(name_ar),hospitals(slug,name_ar)";
 
 // حالة التصفية تبقى بين الصفحات
-export const filters = { tab: "doctors", q: "", city: "", spec: "" };
+export const filters = { tab: "doctors", q: "", city: "", spec: "", near: null };
 
 // تخزين مؤقت للمراجع شبه الثابتة (تخصصات، محافظات) طوال الجلسة، لتقليل الاستعلامات المكررة
 const refCache = {};
@@ -95,11 +95,30 @@ function doctorCard(d, status) {
 
 function hospitalCard(h) {
   const place = [h.cities?.name_ar, h.areas?.name_ar].filter(Boolean).join("، ");
-  return `<a class="dcard" href="#/hospitals/${esc(h.slug)}">
-    ${avatar(h.logo_url, h.name_ar, "sq")}
-    <div class="grow"><strong>${esc(h.name_ar)}</strong>
-      <small>${esc(FTYPE[h.facility_type] || "")}${place ? " · " + esc(place) : ""}</small>
-      ${h.is_featured ? `<span class="badge ok">مميز</span>` : ""}</div></a>`;
+  const cover = safeUrl((h.cover_urls || [])[0]);
+  const km = h._km != null ? `<span class="badge off">${h._km < 1 ? "أقل من 1" : Math.round(h._km)} كم</span>` : "";
+  // بدون صورة غلاف: بطاقة مدمجة (لا نهدر مساحة بمربع فارغ)
+  if (!cover) {
+    return `<a class="dcard" href="#/hospitals/${esc(h.slug)}">
+      ${avatar(h.logo_url, h.name_ar, "sq")}
+      <div class="grow"><strong>${esc(h.name_ar)}</strong>
+        <small>${esc(FTYPE[h.facility_type] || "")}${place ? " · " + esc(place) : ""}</small>
+        ${km}${h.is_featured ? ` <span class="badge ok">مميز</span>` : ""}</div></a>`;
+  }
+  return `<a class="hcard" href="#/hospitals/${esc(h.slug)}">
+    <div class="hcover"><img src="${esc(cover)}" alt="" loading="lazy" decoding="async">
+      ${h.is_featured ? `<span class="flag">مميز</span>` : ""}</div>
+    <div class="hbody">${avatar(h.logo_url, h.name_ar, "sq")}
+      <div class="grow"><strong>${esc(h.name_ar)}</strong>
+        <small>${esc(FTYPE[h.facility_type] || "")}${place ? " · " + esc(place) : ""}</small></div>${km}</div></a>`;
+}
+
+// المسافة بين نقطتين بالكيلومتر (هافرساين)
+function km(a, b) {
+  const r = (x) => (x * Math.PI) / 180;
+  const dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(x));
 }
 
 async function statusMap(sb, ids) {
@@ -164,7 +183,7 @@ export async function renderHome(ctx) {
       cachedRef(sb, "specs", "specialties", "id,name_ar"),
       cachedRef(sb, "cities", "cities", "id,name_ar"),
       must(
-        sb.from("hospitals").select("id,slug,name_ar,facility_type,logo_url,is_featured,cities(name_ar),areas(name_ar)")
+        sb.from("hospitals").select("id,slug,name_ar,facility_type,logo_url,cover_urls,is_featured,cities(name_ar),areas(name_ar)")
           .eq("status", "active").eq("is_featured", true).limit(8)
       ),
       publicAds(sb),
@@ -197,7 +216,7 @@ export async function renderHome(ctx) {
           </div>
         </form>
       </section>
-      ${section("التخصصات الطبية", `<div class="chips">${chips}</div>`)}
+      ${section("التخصصات الطبية", `<div class="chips scroll">${chips}</div>`)}
       ${body || `<div class="card empty"><p>لا توجد منشآت منشورة بعد. تابعنا قريباً.</p></div>`}`
     );
 
@@ -241,13 +260,17 @@ export async function renderSearch(ctx) {
 
     shell(
       ctx,
-      `<div class="tabs">
+      `<h1 class="sr">البحث عن طبيب أو مستشفى</h1>
+      <div class="tabs">
         <button type="button" class="tab" data-tab="doctors">أطباء</button>
         <button type="button" class="tab" data-tab="hospitals">مستشفيات</button>
       </div>
       <form id="sf" class="filters" novalidate>
         <input name="q" value="${esc(filters.q)}" placeholder="الاسم" autocomplete="off">
         <select name="city" aria-label="المحافظة"><option value="">كل المحافظات</option>${opts(cities, filters.city)}</select>
+        <button class="ghost" id="near" type="button" aria-pressed="false">📍 الأقرب إليّ</button>
+        <p class="msg" id="nearmsg" role="status"></p>
+        <button class="linkbtn" id="clr" type="button" hidden>مسح الفلاتر</button>
         <select name="spec" aria-label="التخصص"><option value="">كل التخصصات</option>${opts(specs, filters.spec)}</select>
       </form>
       <div id="res"></div>`
@@ -261,7 +284,42 @@ export async function renderSearch(ctx) {
     const sync = () => {
       tabs.forEach((t) => t.classList.toggle("on", t.dataset.tab === filters.tab));
       f.elements.spec.hidden = filters.tab !== "doctors";
+      const nb = f.querySelector("#near");
+      nb.hidden = filters.tab !== "hospitals";
+      nb.setAttribute("aria-pressed", String(!!filters.near));
+      nb.textContent = filters.near ? "📍 مرتبة حسب الأقرب (إلغاء)" : "📍 الأقرب إليّ";
+      if (filters.tab !== "hospitals") f.querySelector("#nearmsg").textContent = "";
+      f.querySelector("#clr").hidden = !(filters.q.trim() || filters.city || (filters.tab === "doctors" && filters.spec) || filters.near);
     };
+    f.querySelector("#clr").addEventListener("click", () => {
+      filters.q = ""; filters.city = ""; filters.spec = ""; filters.near = null;
+      f.elements.q.value = ""; f.elements.city.value = ""; f.elements.spec.value = "";
+      sync();
+      run();
+    });
+
+    // الموقع يُستخدم داخل المتصفح فقط لحساب المسافة ولا يُرسل لأي خادم
+    f.querySelector("#near").addEventListener("click", () => {
+      const nm = f.querySelector("#nearmsg");
+      if (filters.near) {
+        filters.near = null;
+        nm.textContent = "";
+        sync();
+        return run();
+      }
+      if (!navigator.geolocation) return (nm.textContent = "متصفحك لا يدعم تحديد الموقع.");
+      nm.textContent = "جارٍ تحديد موقعك…";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          filters.near = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          nm.textContent = "";
+          sync();
+          run();
+        },
+        () => (nm.textContent = "تعذر تحديد موقعك. فعّل إذن الموقع للمتصفح ثم حاول مرة أخرى."),
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+      );
+    });
 
     const load = (off) => (filters.tab === "doctors" ? doctorResults(sb, off) : hospitalResults(sb, off));
     // زر «عرض المزيد»: يجلب الدفعة التالية ويضيفها تحت النتائج الحالية
@@ -312,6 +370,7 @@ export async function renderSearch(ctx) {
       clearTimeout(timer);
       timer = setTimeout(() => {
         read();
+        sync();
         run();
       }, 300);
     });
@@ -358,9 +417,10 @@ async function doctorResults(sb, offset = 0) {
 }
 
 async function hospitalResults(sb, offset = 0) {
+  if (filters.near) return nearestHospitals(sb, offset);
   let q = sb
     .from("hospitals")
-    .select("id,slug,name_ar,facility_type,logo_url,is_featured,cities(name_ar),areas(name_ar)")
+    .select("id,slug,name_ar,facility_type,logo_url,cover_urls,is_featured,cities(name_ar),areas(name_ar)")
     .eq("status", "active")
     .order("is_featured", { ascending: false })
     .order("name_ar")
@@ -372,6 +432,25 @@ async function hospitalResults(sb, offset = 0) {
   const more = rows.length > PAGE;
   const hs = rows.slice(0, PAGE);
   return { count: hs.length, html: hs.map(hospitalCard).join(""), more, next: offset + PAGE };
+}
+
+// ترتيب حسب الأقرب: نجلب الحقول الخفيفة للمنشآت المطابقة (حد أقصى 500) ونرتب ونقسّم في المتصفح
+async function nearestHospitals(sb, offset) {
+  let q = sb
+    .from("hospitals")
+    .select("id,slug,name_ar,facility_type,logo_url,cover_urls,is_featured,lat,lng,cities(name_ar),areas(name_ar)")
+    .eq("status", "active")
+    .order("id")
+    .limit(500);
+  if (filters.q.trim()) q = q.ilike("name_ar", `%${clean(filters.q)}%`);
+  if (filters.city) q = q.eq("city_id", Number(filters.city));
+  const rows = await must(q);
+  const here = filters.near;
+  for (const h of rows) h._km = validCoords(h.lat, h.lng) ? km(here, { lat: Number(h.lat), lng: Number(h.lng) }) : null;
+  // من لا إحداثيات لهم يأتون في النهاية
+  rows.sort((a, b) => (a._km ?? Infinity) - (b._km ?? Infinity) || String(a.name_ar).localeCompare(b.name_ar, "ar"));
+  const page = rows.slice(offset, offset + PAGE);
+  return { count: page.length, html: page.map(hospitalCard).join(""), more: offset + PAGE < rows.length, next: offset + PAGE };
 }
 
 // =====================================================================
@@ -427,24 +506,28 @@ export async function renderHospital(ctx, slug) {
 
     shell(
       ctx,
-      `${cover ? `<img class="cover" src="${esc(cover)}" alt="">` : ""}
-      <section class="card">
+      `${cover ? `<img class="cover hero-cover" src="${esc(cover)}" alt="">` : ""}
+      <section class="card hhead">
         <div class="hrow">${avatar(h.logo_url, h.name_ar, "sq big")}
           <div class="grow"><h1>${esc(h.name_ar)}</h1>
             <small>${esc(FTYPE[h.facility_type] || "")}${avg ? ` · ★ ${avg} (${revs.length})` : ""}</small></div></div>
-        ${h.description ? `<p>${esc(h.description)}</p>` : ""}
-        ${place ? `<p class="info">📍 ${esc(place)}</p>` : ""}
-        ${h.phone ? `<p class="info">📞 <a href="tel:${esc(h.phone)}" dir="ltr">${esc(h.phone)}</a></p>` : ""}
+        ${h.description ? `<p class="lead">${esc(h.description)}</p>` : ""}
+        ${h.phone || hasMap ? `<div class="qacts">
+          ${h.phone ? `<a class="btn" href="tel:${esc(h.phone)}">اتصال</a>` : ""}
+          ${hasMap ? `<a class="btn alt" href="${directionsLink(h.lat, h.lng)}" target="_blank" rel="noopener">الاتجاهات</a>` : ""}</div>` : ""}
+        ${place || h.phone ? `<dl class="facts">
+          ${place ? `<div><dt>العنوان</dt><dd>${esc(place)}</dd></div>` : ""}
+          ${h.phone ? `<div><dt>الهاتف</dt><dd><a href="tel:${esc(h.phone)}" dir="ltr">${esc(h.phone)}</a></dd></div>` : ""}
+        </dl>` : ""}
       </section>
       ${hasMap ? `<section class="card mapcard"><h2>الموقع على الخريطة</h2>
         <div class="map" id="hmap" role="img" aria-label="خريطة موقع ${esc(h.name_ar)}"><p class="mut mapmsg">جارٍ تحميل الخريطة…</p></div>
         <div class="acts">
-          <a class="ghost sm" href="${directionsLink(h.lat, h.lng)}" target="_blank" rel="noopener">الاتجاهات</a>
           <a class="ghost sm" href="${openLink(h.lat, h.lng)}" target="_blank" rel="noopener">فتح في خرائط Google</a></div></section>` : ""}
-      ${hours.length ? `<section class="card"><h2>ساعات العمل</h2>${hours.map(([k, v]) => `<p class="info">${esc(k)}: ${esc(v)}</p>`).join("")}</section>` : ""}
+      ${hours.length ? `<section class="card"><h2>ساعات العمل</h2><dl class="facts">${hours.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl></section>` : ""}
       ${deptChips ? section("الأقسام والتخصصات", `<div class="chips">${deptChips}</div>`) : ""}
       ${section("الأطباء", docHtml || `<div class="card empty"><p>لم تُضف قائمة الأطباء بعد.</p></div>`)}
-      ${branches.length ? section("الفروع", branches.map((b) => `<div class="card"><strong>${esc(b.name_ar)}</strong><p class="info">${esc(b.address || "")} ${b.phone ? `· <a href="tel:${esc(b.phone)}" dir="ltr">${esc(b.phone)}</a>` : ""}${validCoords(b.lat, b.lng) ? ` · <a href="${openLink(b.lat, b.lng)}" target="_blank" rel="noopener">الموقع</a>` : ""}</p></div>`).join("")) : ""}
+      ${branches.length ? section("الفروع", branches.map((b) => `<div class="card"><strong>${esc(b.name_ar)}</strong><p class="info mut">${esc(b.address || "")} ${b.phone ? `· <a href="tel:${esc(b.phone)}" dir="ltr">${esc(b.phone)}</a>` : ""}${validCoords(b.lat, b.lng) ? ` · <a href="${openLink(b.lat, b.lng)}" target="_blank" rel="noopener">الموقع</a>` : ""}</p></div>`).join("")) : ""}
       ${ads.length ? section("الإعلانات والأخبار", `<div class="ads">${ads.map(adCard).join("")}</div>`) : ""}`
     );
 
@@ -498,26 +581,32 @@ export async function renderDoctor(ctx, id) {
 
     const h = d.hospitals;
     const avg = revs.length ? (revs.reduce((s, r) => s + r.rating, 0) / revs.length).toFixed(1) : null;
+    const tile = (v, l) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
+    const tiles =
+      (d.consultation_fee != null ? tile(`<bdi dir="ltr">$${Number(d.consultation_fee)}</bdi>`, "سعر الكشف") : "") +
+      (d.years_experience != null ? tile(Number(d.years_experience), "سنوات الخبرة") : "") +
+      (d.consultation_minutes ? tile(Number(d.consultation_minutes), "دقيقة للكشف") : "");
 
     shell(
       ctx,
-      `<section class="card">
+      `<section class="card dhead">
         <div class="hrow">${avatar(d.photo_url, d.full_name, "big")}
           <div class="grow"><h1>${esc(d.full_name)}</h1>
             <small>${esc(d.specialties?.name_ar || "")}${avg ? ` · ★ ${avg} (${revs.length})` : ""}</small><br>
             ${badge(st[d.id] || "unavailable")}</div></div>
-        <p class="info">🏥 <a href="#/hospitals/${esc(h.slug)}">${esc(h.name_ar)}</a></p>
-        ${d.years_experience != null ? `<p class="info">سنوات الخبرة: ${Number(d.years_experience)}</p>` : ""}
-        ${d.qualifications ? `<p class="info">المؤهلات: ${esc(d.qualifications)}</p>` : ""}
-        ${d.consultation_fee != null ? `<p class="info">سعر الكشف: ${Number(d.consultation_fee)} $</p>` : ""}
-        ${d.consultation_minutes ? `<p class="info">مدة الكشف التقريبية: ${Number(d.consultation_minutes)} دقيقة</p>` : ""}
-        ${d.bio ? `<p>${esc(d.bio)}</p>` : ""}
+        <p class="hlink">يعمل في <a href="#/hospitals/${esc(h.slug)}">${esc(h.name_ar)}</a></p>
+        ${tiles ? `<div class="tiles">${tiles}</div>` : ""}
+        ${d.qualifications ? `<dl class="facts"><div><dt>المؤهلات</dt><dd>${esc(d.qualifications)}</dd></div></dl>` : ""}
+        ${d.bio ? `<p class="lead">${esc(d.bio)}</p>` : ""}
       </section>
       <section class="card"><h2>مواعيد الدوام</h2>
-        ${sched.length ? sched.map((s) => `<p class="info">${DAYS[s.weekday]}: ${SHIFT[s.shift_type] || ""} ${hhmm(s.start_time)} - ${hhmm(s.end_time)}</p>`).join("") : `<p class="info">لم تُحدد مواعيد الدوام بعد.</p>`}
+        ${sched.length ? `<dl class="facts">${sched.map((s) => `<div><dt>${DAYS[s.weekday]}</dt><dd>${SHIFT[s.shift_type] || ""} <bdi dir="ltr">${hhmm(s.start_time)} - ${hhmm(s.end_time)}</bdi></dd></div>`).join("")}</dl>` : `<p class="info mut">لم تُحدد مواعيد الدوام بعد.</p>`}
       </section>
-      <a class="btn" href="#/book/${esc(d.id)}">احجز موعداً</a>
-      ${revs.length ? section("التقييمات", revs.map((r) => `<div class="card"><span>${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</span>${r.comment ? `<p>${esc(r.comment)}</p>` : ""}</div>`).join("")) : ""}`
+      ${revs.length ? section("التقييمات", revs.map((r) => `<div class="card"><span>${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</span>${r.comment ? `<p>${esc(r.comment)}</p>` : ""}</div>`).join("")) : ""}
+      <div class="cta-gap"></div>
+      <div class="cta" role="region" aria-label="الحجز">
+        ${d.consultation_fee != null ? `<div class="cta-fee"><small>سعر الكشف</small><strong><bdi dir="ltr">$${Number(d.consultation_fee)}</bdi></strong></div>` : ""}
+        <a class="btn" href="#/book/${esc(d.id)}">احجز موعدًا</a></div>`
     );
   } catch {
     if (!stale()) fail(ctx);

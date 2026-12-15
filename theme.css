@@ -1,0 +1,224 @@
+/* TABEEB v4 | «هادئ وموثوق»
+   طبقة تصميم تُحمَّل بعد styles.css وتغيّر الشكل فقط (لا تغيّر الوظائف).
+   الألوان من شعار الموقع: أزرق عميق + فيروزي هادئ على خلفية فاتحة باردة. */
+:root {
+  --ink: #0F2A3D;
+  --muted: #5A6B7A;
+  --line: #E2E9EF;
+  --bg: #F6F8FA;
+  --brand: #1B5FAA;
+  --brand-ink: #154A87;
+  --brand-soft: #E8F0FA;
+  --teal: #0E8A94;
+  --teal-soft: #E3F3F4;
+  --ok: #11693A;
+  --danger: #B3321F;
+  /* نعيد ربط المتغيرات القديمة حتى تتبع كل الصفحات الألوان الجديدة */
+  --navy: var(--ink);
+  --blue: var(--brand);
+  --sky: var(--brand-soft);
+  --text: var(--ink);
+  --radius: 14px;
+  --shadow-sm: none;
+  --shadow-md: 0 8px 24px rgba(15, 42, 61, .08);
+}
+body {
+  font-family: "IBM Plex Sans Arabic", "Cairo", Tahoma, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  line-height: 1.75;
+}
+h1, h2 { color: var(--ink); font-weight: 700; letter-spacing: 0; }
+::selection { background: rgba(27, 95, 170, .18); }
+:focus-visible { outline: 3px solid rgba(27, 95, 170, .45); }
+
+/* الهيدر: أبيض هادئ بخط فاصل بدل الشريط الداكن */
+.top {
+  background: rgba(255, 255, 255, .92); color: var(--ink);
+  border-bottom: 1px solid var(--line); box-shadow: none;
+}
+.top .brand, .top .brand:visited { color: var(--ink); font-weight: 700; letter-spacing: 0; }
+.top .brand::before { width: 8px; height: 8px; background: var(--teal); box-shadow: none; }
+.top small { color: var(--muted); opacity: 1; }
+.navlink { color: var(--ink); font-weight: 500; }
+.top .ghost, .top a.ghost { color: var(--brand); border-color: var(--line); background: #fff; }
+
+/* البطاقات: مسطحة بحد رفيع بدل الظلال */
+.card, .dcard, .ad, .stat { background: #fff; border: 1px solid var(--line); box-shadow: none; border-radius: var(--radius); }
+.card, .dcard, .ad { animation: none; }
+.dcard { padding: 14px; gap: 14px; }
+.dcard::after { color: #B4C2CE; }
+.dcard strong { font-weight: 600; font-size: 1.02rem; }
+.dcard small { color: var(--muted); font-size: .86rem; }
+
+/* الصورة الرمزية: هادئة، والصورة الحقيقية تظهر كما هي */
+.av { width: 56px; height: 56px; box-shadow: none; background: var(--teal-soft); color: var(--teal); font-weight: 600; font-size: 1.25rem; border: 1px solid var(--line); }
+.av.sq { border-radius: 12px; }
+img.av { background: #fff; }
+
+/* الشارات والسعر */
+.badge { font-weight: 600; font-size: .78rem; padding: 1px 10px; }
+.badge.ok { background: #E4F4EA; color: #0F6A31; }
+.badge.warn { background: #FBF1D9; color: #7A4F00; }
+.badge.off { background: #EDF1F4; color: var(--muted); }
+.fee { background: transparent; color: var(--ink); padding: 0 4px; font-weight: 600; font-size: .95rem; }
+.pill { background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
+
+/* الأزرار */
+.btn { background: var(--brand); box-shadow: none; border-radius: 10px; font-weight: 600; min-height: 48px; }
+.btn:active { background: var(--brand-ink); box-shadow: none; }
+.btn.alt { background: #fff; color: var(--brand); border: 1px solid var(--line); }
+.ghost { border: 1px solid var(--line); border-radius: 10px; color: var(--brand); background: #fff; font-weight: 600; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover { background: var(--brand-ink); }
+  .btn.alt:hover, .ghost:hover { background: var(--brand-soft); }
+}
+
+/* الحقول */
+input, select, textarea { border: 1px solid #D3DDE5; border-radius: 10px; background: #fff; color: var(--ink); }
+input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(27, 95, 170, .14); }
+input::placeholder { color: #8394A3; }
+
+/* الرئيسية: عنوان واضح وصندوق بحث واحد، بلا تدرجات */
+.hero2 { background: transparent; color: var(--ink); box-shadow: none; overflow: visible; padding: 12px 0 0; margin: 0 0 4px; }
+.hero2::after { display: none; }
+.hero2 h1 { color: var(--ink); font-size: 1.7rem; line-height: 1.4; font-weight: 700; margin: 0 0 16px; }
+.hero2 form { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 12px; box-shadow: var(--shadow-md); }
+.hero2 input, .hero2 select { border: 1px solid var(--line); background: var(--bg); }
+
+/* العناوين الفرعية والتخصصات */
+.sec { margin: 30px 0 12px; font-size: 1.15rem; font-weight: 700; }
+.sec::before { display: none; }
+.chip { background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; font-weight: 500; padding: 6px 14px; }
+@media (hover: hover) and (pointer: fine) { .chip:hover { border-color: var(--brand); color: var(--brand); } }
+
+/* تبويب أطباء/مستشفيات كمفتاح مقسوم */
+.tabs { background: #E9EFF4; padding: 4px; border-radius: 12px; gap: 4px; }
+.tab { border: 0; background: transparent; color: var(--muted); border-radius: 9px; font-weight: 600; }
+.tab.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(15, 42, 61, .12); }
+
+/* الإعلانات والتذييل والهياكل */
+.ad p { color: var(--muted); }
+.small { color: var(--brand); }
+.foot { border-top: 1px solid var(--line); }
+.skel i { background: linear-gradient(90deg, #E9EFF4 25%, #F4F7FA 50%, #E9EFF4 75%); background-size: 200% 100%; }
+
+/* ===== بطاقة المنشأة بصورة غلاف ===== */
+.hcard { display: block; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; color: inherit; text-decoration: none; }
+.hcover { position: relative; aspect-ratio: 16 / 9; background: var(--teal-soft); overflow: hidden; }
+.hcover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hmono { position: absolute; inset: 0; display: grid; place-items: center; font-size: 2.6rem; font-weight: 600; color: var(--teal); opacity: .55; }
+.flag { position: absolute; top: 10px; inset-inline-start: 10px; background: #fff; color: var(--ok); font-size: .78rem; font-weight: 600; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); }
+.hbody { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.hbody .av { width: 44px; height: 44px; font-size: 1.05rem; }
+.hbody strong { display: block; font-weight: 600; }
+.hbody small { display: block; color: var(--muted); font-size: .86rem; }
+@media (hover: hover) and (pointer: fine) { .hcard:hover { border-color: #C5D3DE; } }
+.hcard:active { transform: scale(.995); }
+
+/* ===== شريط التخصصات الأفقي (يوفر مساحة عمودية على الجوال) ===== */
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 2px 16px 6px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.chips.scroll::-webkit-scrollbar { display: none; }
+.chips.scroll .chip { flex: none; white-space: nowrap; scroll-snap-align: start; }
+
+/* ===== زر نصي صغير (مسح الفلاتر) ===== */
+.linkbtn { justify-self: start; border: 0; background: none; padding: 6px 4px; min-height: 36px; font: inherit; font-weight: 600; font-size: .9rem; color: var(--brand); cursor: pointer; }
+.linkbtn[hidden] { display: none; }
+.filters .msg { min-height: 0; margin: 0; }
+.filters .msg:empty { display: none; }
+
+/* ===== صفحة المستشفى والطبيب ===== */
+.mut { color: var(--muted); }
+.hero-cover { aspect-ratio: 16 / 9; max-height: none; width: 100%; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--line); margin-bottom: 12px; display: block; }
+.hhead h1, .dhead h1 { font-size: 1.35rem; line-height: 1.4; margin: 0; }
+.hrow small { color: var(--muted); }
+.lead { color: #2B4256; margin: 14px 0 0; }
+.qacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 16px; }
+.qacts .btn, .cta .btn { display: flex; align-items: center; justify-content: center; text-decoration: none; text-align: center; }
+.facts { margin: 14px 0 0; padding: 0; }
+.facts > div { display: flex; align-items: baseline; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.facts > div:first-child { border-top: 0; padding-top: 0; }
+.qacts + .facts { margin-top: 16px; }
+.facts > div:first-child { }
+.facts dt { flex: 0 0 auto; min-width: 5.2em; max-width: 50%; color: var(--muted); font-size: .9rem; }
+.facts dd { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.facts a { color: var(--brand); text-decoration: none; }
+.tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 16px; }
+.tile { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 6px; text-align: center; }
+.tile b { display: block; font-size: 1.2rem; font-weight: 700; line-height: 1.5; }
+.tile span { display: block; font-size: .78rem; color: var(--muted); }
+.hlink { margin: 12px 0 0; color: var(--muted); }
+.hlink a { color: var(--brand); font-weight: 600; text-decoration: none; }
+.card h2 { font-size: 1.05rem; margin: 0 0 4px; }
+
+/* شريط الحجز الثابت أسفل صفحة الطبيب */
+.cta-gap { height: 88px; }
+.cta {
+  position: fixed; inset-inline: 0; bottom: 0; z-index: 30; display: flex; align-items: center; gap: 16px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: rgba(255, 255, 255, .96); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border-top: 1px solid var(--line);
+}
+.cta .btn { flex: 1; width: auto; }
+.cta-fee small { display: block; color: var(--muted); font-size: .78rem; line-height: 1.2; }
+.cta-fee strong { font-size: 1.2rem; font-weight: 700; }
+@media (min-width: 720px) { .cta { inset-inline: auto; left: 50%; transform: translateX(-50%); width: 100%; max-width: 760px; } }
+
+/* الأزرار داخل البطاقات تحتفظ بألوانها (قاعدة .card a العامة كانت تلوّنها بالأزرق) */
+.card a.btn, .cta a.btn { color: #fff; }
+.card a.btn.alt { color: var(--brand); }
+.card a.btn:hover { text-decoration: none; }
+
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ===== معالج الحجز ===== */
+.chip.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+.chip:disabled { opacity: .45; cursor: not-allowed; }
+.dchip { flex-direction: column; justify-content: center; gap: 0; min-width: 68px; padding: 8px 10px; text-align: center; line-height: 1.35; }
+.dchip span { font-size: .8rem; font-weight: 500; }
+.dchip b { font-size: 1.3rem; font-weight: 700; }
+.dchip small { font-size: .7rem; opacity: .85; }
+.times { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.times .chip { justify-content: center; padding: 6px 4px; font-variant-numeric: tabular-nums; }
+.opt { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.opt b { font-weight: 600; }
+.opt.on { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 1px var(--brand) inset; }
+#bmsg { margin: 8px 0 0; }
+.banner { background: #FBF1D9; color: #7A4F00; border-radius: 12px; margin-bottom: 12px; }
+
+/* شاشة تأكيد الحجز */
+.done { text-align: center; }
+.done h2 { font-size: 1.25rem; margin: 10px 0 0; }
+.done-ic { width: 56px; height: 56px; margin: 4px auto 0; border-radius: 50%; display: grid; place-items: center; background: #E4F4EA; color: var(--ok); }
+.done-ic svg { width: 28px; height: 28px; stroke-width: 2.4; }
+.bno { margin: 14px 0 0; }
+.bno small { display: block; color: var(--muted); }
+.bno b { font-size: 1.5rem; letter-spacing: .5px; }
+.done .facts { text-align: start; margin-top: 16px; }
+.done .qrbox { margin: 14px 0 6px; }
+.done .btn { margin-top: 10px; display: flex; justify-content: center; text-decoration: none; }
+
+/* ===== لوحة المريض: تنقل سفلي ===== */
+.bnav {
+  position: fixed; inset-inline: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(3, 1fr);
+  background: rgba(255, 255, 255, .97); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.bn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 58px; padding: 8px 4px; border: 0; background: none; font: inherit; font-size: .78rem; font-weight: 500; color: var(--muted); cursor: pointer; }
+.bn svg { width: 22px; height: 22px; }
+.bn.on { color: var(--brand); font-weight: 700; }
+.has-bnav { padding-bottom: 92px; }
+@media (min-width: 720px) { .bnav { inset-inline: auto; left: 50%; transform: translateX(-50%); width: 100%; max-width: 760px; } }
+
+/* ===== بطاقة الحجز ===== */
+.appt-top { display: flex; gap: 14px; align-items: flex-start; }
+.appt-date { flex: none; width: 58px; text-align: center; background: var(--brand-soft); color: var(--brand-ink); border-radius: 12px; padding: 6px 0 4px; line-height: 1.3; }
+.appt-date span { display: block; font-size: .78rem; font-weight: 500; }
+.appt-date b { display: block; font-size: 1.5rem; font-weight: 700; }
+.appt-top strong { display: block; font-weight: 600; font-size: 1.02rem; }
+.appt-top small { display: block; }
+.appt-meta { margin: 6px 0 0; font-weight: 600; }
+.appt-no { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+.appt-no b { color: var(--ink); margin-inline-start: 6px; }
+.ghost.danger { color: var(--danger); }
+@media (hover: hover) and (pointer: fine) { .ghost.danger:hover { background: #FBEAE7; } }
+.card.unread { border-inline-start: 3px solid var(--teal); }

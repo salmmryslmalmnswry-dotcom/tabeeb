@@ -79,6 +79,16 @@ function toast(text, ok = true) {
   setTimeout(() => d.remove(), 2800);
 }
 
+const dparts = (ds) => {
+  const d = new Date(ds + "T00:00:00");
+  return { name: DAYS[d.getDay()], num: Number(ds.slice(8)), mon: ds.slice(5, 7) };
+};
+const IC = (inner) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+const ICONS = {
+  appts: IC('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>'),
+  notes: IC('<path d="M6 17v-6a6 6 0 1 1 12 0v6l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/>'),
+  acct: IC('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6 8-6s8 2 8 6"/>'),
+};
 const dateLabel = (ds) => {
   const d = new Date(ds + "T00:00:00");
   return `${DAYS[d.getDay()]} ${ds.slice(8)}/${ds.slice(5, 7)}`;
@@ -123,7 +133,7 @@ export async function renderBook(ctx, doctorId, oldId) {
     let seq = 0;
 
     shell(`
-      <section class="card">
+      <section class="card" id="bsum">
         <h2>${esc(d.full_name)}</h2>
         <small class="mut">${esc(d.specialties?.name_ar || "")} · ${esc(d.hospitals.name_ar)}</small>
         ${d.consultation_fee != null ? `<p class="info">سعر الكشف: <bdi dir="ltr">$${Number(d.consultation_fee)}</bdi></p>` : ""}
@@ -139,13 +149,14 @@ export async function renderBook(ctx, doctorId, oldId) {
       }
       const chips = [...days.entries()].map(([dt, arr]) => {
         const ok = arr.some((s) => s.bookable);
-        return `<button type="button" class="chip dchip ${dt === sel.date ? "on" : ""}" data-date="${dt}" ${ok ? "" : "disabled"}>${dateLabel(dt)}<small>${ok ? "متاح" : "مكتمل"}</small></button>`;
+        const p = dparts(dt);
+        return `<button type="button" class="chip dchip ${dt === sel.date ? "on" : ""}" data-date="${dt}" ${ok ? "" : "disabled"} aria-label="${dateLabel(dt)}"><span>${p.name}</span><b>${p.num}</b><small>${ok ? "متاح" : "مكتمل"}</small></button>`;
       }).join("");
 
       const shifts = sel.date ? days.get(sel.date) : [];
       const shiftsHtml = shifts.map((s) => `
         <button type="button" class="opt ${s.shift_id === sel.shift ? "on" : ""}" data-shift="${esc(s.shift_id)}" ${s.bookable ? "" : "disabled"}>
-          <b>${SHIFT[s.shift_type]} · ${hhmm(s.start_time)} - ${hhmm(s.end_time)}</b>
+          <b>${SHIFT[s.shift_type]} · <bdi dir="ltr">${hhmm(s.start_time)} - ${hhmm(s.end_time)}</bdi></b>
           <small>${s.bookable ? `المتبقي ${s.remaining} · المحجوز ${s.booked}` : "غير متاح للحجز"}</small>
         </button>`).join("");
 
@@ -153,16 +164,17 @@ export async function renderBook(ctx, doctorId, oldId) {
       if (sel.shift) {
         if (sel.times === null) timesHtml = `<p class="loading">جارٍ تحميل الأوقات…</p>`;
         else if (!sel.times.length) timesHtml = `<p class="mut">لا توجد أوقات متاحة في هذه النوبة.</p>`;
-        else timesHtml = `<div class="chips">${sel.times.map((t) => `<button type="button" class="chip ${t === sel.time ? "on" : ""}" data-time="${esc(t)}">${hhmm(t)}</button>`).join("")}</div>`;
+        else timesHtml = `<div class="times">${sel.times.map((t) => `<button type="button" class="chip ${t === sel.time ? "on" : ""}" data-time="${esc(t)}">${hhmm(t)}</button>`).join("")}</div>`;
       }
 
       box.innerHTML = `
-        <section class="card"><h2>1. اختر اليوم</h2><div class="chips">${chips}</div></section>
-        ${sel.date ? `<section class="card"><h2>2. اختر النوبة</h2><div class="opts">${shiftsHtml}</div></section>` : ""}
-        ${sel.shift ? `<section class="card"><h2>3. اختر الموعد</h2>${timesHtml}</section>` : ""}
-        ${sel.time ? `<section class="card note"><p>موعدك: <b>${dateLabel(sel.date)} - ${hhmm(sel.time)}</b></p>
-          <p class="msg" id="bmsg" role="alert"></p>
-          <button class="btn" id="confirm" type="button">${oldId ? "تأكيد إعادة الجدولة" : "تأكيد الحجز"}</button></section>` : ""}`;
+        <section class="card"><h2>اختر اليوم</h2><div class="chips scroll">${chips}</div></section>
+        ${sel.date ? `<section class="card"><h2>اختر النوبة</h2><div class="opts">${shiftsHtml}</div></section>` : ""}
+        ${sel.shift ? `<section class="card"><h2>اختر الموعد</h2>${timesHtml}</section>` : ""}
+        ${sel.time ? `<p class="msg" id="bmsg" role="alert"></p><div class="cta-gap"></div>
+          <div class="cta" role="region" aria-label="تأكيد الحجز">
+            <div class="cta-fee"><small>موعدك</small><strong>${dateLabel(sel.date)} · <bdi dir="ltr">${hhmm(sel.time)}</bdi></strong></div>
+            <button class="btn" id="confirm" type="button">${oldId ? "تأكيد إعادة الجدولة" : "تأكيد الحجز"}</button></div>` : ""}`;
     };
 
     box.addEventListener("click", async (e) => {
@@ -203,12 +215,16 @@ export async function renderBook(ctx, doctorId, oldId) {
           msg.textContent = errMsg(er);
           return;
         }
-        box.innerHTML = `<section class="card">
-          <h2>✅ تم تأكيد حجزك</h2>
-          <p class="info">رقم الحجز: <b dir="ltr">${esc(data.booking_number)}</b></p>
-          <p class="info">الطبيب: ${esc(d.full_name)}</p>
-          <p class="info">المنشأة: ${esc(d.hospitals.name_ar)}</p>
-          <p class="info">الموعد: ${dateLabel(data.date)} - ${hhmm(data.time)}</p>
+        app.querySelector("#bsum")?.remove();
+        box.innerHTML = `<section class="card done">
+          <div class="done-ic" aria-hidden="true">${IC('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</div>
+          <h2>تم تأكيد حجزك</h2>
+          <p class="bno"><small>رقم الحجز</small><b dir="ltr">${esc(data.booking_number)}</b></p>
+          <dl class="facts">
+            <div><dt>الطبيب</dt><dd>${esc(d.full_name)}</dd></div>
+            <div><dt>المنشأة</dt><dd>${esc(d.hospitals.name_ar)}</dd></div>
+            <div><dt>الموعد</dt><dd>${dateLabel(data.date)} · <bdi dir="ltr">${hhmm(data.time)}</bdi></dd></div>
+          </dl>
           <div class="qrbox" id="bqr"></div>
           <p class="mut">احتفظ برقم الحجز ورمز QR، وتجده دائماً في حجوزاتي.</p>
           <a class="btn" href="#/app">حجوزاتي</a></section>`;
@@ -237,7 +253,7 @@ export async function renderPatient(ctx, profile) {
   let tab = "appts";
   let seq = 0;
   let pollTimer = null;
-  const TABS = [["appts", "حجوزاتي"], ["notes", "الإشعارات"], ["acct", "حسابي"]];
+  const TABS = [["appts", "حجوزاتي", ICONS.appts], ["notes", "الإشعارات", ICONS.notes], ["acct", "حسابي", ICONS.acct]];
 
   function draw() {
     app.innerHTML = `
@@ -245,10 +261,10 @@ export async function renderPatient(ctx, profile) {
       <div><h1 class="brand">TABEEB | طبيب</h1><small>${esc(profile.full_name || "مريض")}</small></div>
       <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav>
     </header>
-    <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
-    <main class="wrap" id="tabc"></main>`;
+    <main class="wrap has-bnav" id="tabc"></main>
+    <nav class="bnav" aria-label="أقسام لوحة المريض">${TABS.map(([k, l, ic]) => `<button type="button" class="bn ${k === tab ? "on" : ""}" data-tab="${k}" ${k === tab ? 'aria-current="page"' : ""}>${ic}<span>${l}</span></button>`).join("")}</nav>`;
     app.querySelector("#out").addEventListener("click", logout);
-    app.querySelectorAll(".tb").forEach((b) =>
+    app.querySelectorAll(".bn").forEach((b) =>
       b.addEventListener("click", () => {
         tab = b.dataset.tab;
         draw();
@@ -308,18 +324,22 @@ export async function renderPatient(ctx, profile) {
 
     const card = (a) => {
       const [label, cls] = ASTATUS[a.status] || [a.status, "off"];
-      return `<div class="card">
-        <strong>${esc(a.doctors?.full_name || "طبيب")}</strong>
-        <small class="mut">${esc(a.doctors?.specialties?.name_ar || "")} · ${esc(a.hospitals?.name_ar || "")}</small>
-        <p class="info">${dateLabel(a.appointment_date)} · ${hhmm(a.appointment_time)}</p>
-        <p class="info">رقم الحجز: <b dir="ltr">${esc(a.booking_number)}</b> <span class="badge ${cls}">${label}</span></p>
+      const p = dparts(a.appointment_date);
+      return `<div class="card appt">
+        <div class="appt-top">
+          <div class="appt-date" aria-hidden="true"><span>${p.name}</span><b>${p.num}</b></div>
+          <div class="grow"><strong>${esc(a.doctors?.full_name || "طبيب")}</strong>
+            <small class="mut">${esc(a.doctors?.specialties?.name_ar || "")} · ${esc(a.hospitals?.name_ar || "")}</small>
+            <p class="appt-meta"><span class="sr">${dateLabel(a.appointment_date)}</span><bdi dir="ltr">${hhmm(a.appointment_time)}</bdi> <span class="badge ${cls}">${label}</span></p></div>
+        </div>
+        <p class="appt-no">رقم الحجز <b dir="ltr">${esc(a.booking_number)}</b></p>
         ${["checked_in", "in_consultation"].includes(a.status) ? `<div class="qs" data-qs="${esc(a.id)}"></div>` : ""}
         <div class="qrbox" data-qrbox="${esc(a.id)}"></div>
         ${a.status === "completed" && !reviewed.has(a.id) ? `<div class="rev" data-rev="${esc(a.id)}" data-hid="${esc(a.hospital_id)}" data-did="${esc(a.doctor_id)}"></div>` : ""}
         ${a.status === "confirmed" ? `<div class="acts">
           <button class="ghost sm" data-qr="${esc(a.id)}" type="button">عرض رمز QR</button>
           <a class="ghost sm" href="#/book/${esc(a.doctor_id)}/${esc(a.id)}">إعادة جدولة</a>
-          <button class="ghost sm" data-cancel="${esc(a.id)}" type="button">إلغاء الحجز</button></div>` : ""}
+          <button class="ghost sm danger" data-cancel="${esc(a.id)}" type="button">إلغاء الحجز</button></div>` : ""}
       </div>`;
     };
 
