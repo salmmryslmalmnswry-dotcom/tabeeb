@@ -1,6 +1,5 @@
 // إعدادات الاتصال بـ Supabase (القيم هنا عامة وآمنة؛ الحماية في سياسات RLS).
-// استبدل الرابط بـ Project URL الخاص بك من: Supabase > Settings > API
-// يشبه: https://abcdxyz.supabase.co
+// عند تغيير المشروع: انسخ Project URL والمفتاح العام من Supabase > Settings > API.
 export const SUPABASE_URL = "https://lznnjybcvxresqeayfwp.supabase.co";
 export const SUPABASE_KEY = "sb_publishable_crqktRN7tyaoHyb1VVSxhw_Qup2gpaR";
 
