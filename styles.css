@@ -172,7 +172,6 @@ a.btn { display: block; text-align: center; text-decoration: none; margin-top: 1
 .opt small { display: block; color: var(--muted); }
 .opt.on { border-color: var(--blue); background: var(--sky); }
 .opt:disabled { opacity: .5; cursor: not-allowed; }
-.card.unread { border-inline-start: 4px solid var(--teal); }
 a.ghost { text-decoration: none; display: inline-block; color: var(--navy); }
 .top a.ghost { color: #fff; }
 

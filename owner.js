@@ -1,4 +1,5 @@
 // TABEEB | المرحلة 8: لوحة المالك (المستشفيات، الاشتراكات، المدفوعات، المراجع، الدعم).
+import { setTitle } from "./ui.js";
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const HSTATUS = { pending: "قيد المراجعة", active: "نشطة", suspended: "موقوفة", rejected: "مرفوضة", archived: "مؤرشفة" };
@@ -36,6 +37,8 @@ function errMsg(e) {
 function toast(text, ok = true) {
   const d = document.createElement("div");
   d.className = "toast" + (ok ? "" : " bad");
+  d.setAttribute("role", "status");
+  d.setAttribute("aria-live", "polite");
   d.textContent = text;
   document.body.appendChild(d);
   setTimeout(() => d.remove(), 2800);
@@ -47,6 +50,7 @@ export async function renderOwnerPanel(ctx, profile) {
   let seq = 0;
 
   function draw() {
+    setTitle("لوحة المالك");
     app.innerHTML = `
     <header class="top"><div><span class="brand">TABEEB | طبيب</span><small>مالك المنصة · ${esc(profile.full_name)}</small></div>
       <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav></header>

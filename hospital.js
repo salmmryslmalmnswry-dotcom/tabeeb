@@ -2,6 +2,7 @@
 // الصلاحيات الفعلية تُفرض في قاعدة البيانات (RLS + الدوال)؛ هذا الملف للعرض والتحكم فقط.
 import { mountReception } from "./reception.js";
 import { pickLocation, parseCoords } from "./map.js";
+import { setTitle } from "./ui.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -80,6 +81,8 @@ async function uploadMedia(sb, path, file) {
 function toast(text, ok = true) {
   const d = document.createElement("div");
   d.className = "toast" + (ok ? "" : " bad");
+  d.setAttribute("role", "status");
+  d.setAttribute("aria-live", "polite");
   d.textContent = text;
   document.body.appendChild(d);
   setTimeout(() => d.remove(), 2800);
@@ -104,6 +107,7 @@ export async function renderHospitalAdmin(ctx, profile) {
 
   const { data: h0, error: he } = await sb.from("hospitals").select("*").eq("id", st[0].hospital_id).single();
   if (stale()) return;
+  if (h0) setTitle(h0.name_ar);
   if (he || !h0) {
     app.innerHTML = `<main class="wrap"><div class="card empty"><p>تعذر تحميل بيانات المنشأة.</p></div></main>`;
     return;

@@ -1,4 +1,5 @@
 // TABEEB | المرحلة 6: الاستقبال (مسح QR، تسجيل الحضور، الطابور) + شاشة الانتظار.
+import { setTitle } from "./ui.js";
 // كل العمليات تمر عبر دوال قاعدة البيانات (check_in, set_queue_status, ...) التي تتحقق من الصلاحيات.
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -26,6 +27,8 @@ function errMsg(e) {
 function toast(text, ok = true) {
   const d = document.createElement("div");
   d.className = "toast" + (ok ? "" : " bad");
+  d.setAttribute("role", "status");
+  d.setAttribute("aria-live", "polite");
   d.textContent = text;
   document.body.appendChild(d);
   setTimeout(() => d.remove(), 2800);
@@ -410,6 +413,7 @@ export async function renderReceptionPanel(ctx, profile) {
     app.innerHTML = head() + `<main class="wrap"><div class="card empty"><p>تعذر تحميل بيانات المنشأة.</p></div></main>`;
     return out();
   }
+  setTitle(h.name_ar);
   app.innerHTML = head(h.name_ar) + `<main class="wrap" id="rbox"></main>`;
   out();
   mountReception({ sb }, app.querySelector("#rbox"), h);

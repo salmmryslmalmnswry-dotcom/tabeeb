@@ -2,8 +2,9 @@
 // الحماية الحقيقية في قاعدة البيانات (RLS). هذا الملف يتحكم في العرض فقط.
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
-import { renderHome, renderSearch, renderHospital, renderDoctor } from "./public.js";
+import { renderHome, renderSearch, renderHospital, renderDoctor, renderNotFound } from "./public.js";
 import { flushQueue } from "./idb.js";
+import { setTitle } from "./ui.js";
 
 // لوحات الأدوار تُحمَّل عند الحاجة فقط، فيصل زائر الدليل العام أسرع (أقل كود يُحمَّل عند أول فتح)
 const lazy = (file, name) => (...args) => import(file).then((m) => m[name](...args));
@@ -338,6 +339,7 @@ function viewFacilityPending(name, typeLabel) {
 }
 
 function viewPanel(p) {
+  setTitle("حسابي");
   const next = (NEXT[p.role] || []).map((t) => `<li>${esc(t)}</li>`).join("");
   app.innerHTML = `
   <header class="top">
@@ -493,7 +495,8 @@ async function route() {
   if (seg === "hospitals" && arg) return renderHospital(ctx, decodeURIComponent(arg));
   if (seg === "doctors" && arg) return renderDoctor(ctx, arg);
   if (seg === "search") return renderSearch(ctx);
-  return renderHome(ctx);
+  if (!hash) return renderHome(ctx);
+  return renderNotFound(ctx);
 }
 
 window.addEventListener("hashchange", route);
@@ -530,6 +533,8 @@ syncOnlineState();
 function toastGlobal(text) {
   const d = document.createElement("div");
   d.className = "toast";
+  d.setAttribute("role", "status");
+  d.setAttribute("aria-live", "polite");
   d.textContent = text;
   document.body.appendChild(d);
   setTimeout(() => d.remove(), 3200);

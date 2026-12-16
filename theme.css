@@ -221,4 +221,33 @@ input::placeholder { color: #8394A3; }
 .appt-no b { color: var(--ink); margin-inline-start: 6px; }
 .ghost.danger { color: var(--danger); }
 @media (hover: hover) and (pointer: fine) { .ghost.danger:hover { background: #FBEAE7; } }
-.card.unread { border-inline-start: 3px solid var(--teal); }
+
+/* ===== وصول ولوحة المفاتيح (v5) ===== */
+/* زر «تخطي إلى المحتوى»: مخفي حتى يصل إليه التركيز بلوحة المفاتيح */
+.skip {
+  position: absolute; inset-inline-start: 12px; top: 8px; z-index: 60;
+  transform: translateY(-180%);
+  background: var(--brand); color: #fff; border: 0; border-radius: 8px;
+  padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer;
+  transition: transform .18s cubic-bezier(.2, .7, .2, 1);
+}
+.skip:focus-visible { transform: translateY(0); }
+main[tabindex="-1"]:focus { outline: none; }
+main[tabindex="-1"]:focus-visible { outline: none; }
+
+/* بطاقة إشعار غير مقروء: تلوين خفيف ونقطة دالة، بدل شريط جانبي */
+.card.unread { background: #F2F9FA; border-color: #CFE7E9; }
+.card.unread strong { position: relative; padding-inline-start: 14px; }
+.card.unread strong::before {
+  content: ""; position: absolute; inset-inline-start: 0; top: .5em;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--teal);
+}
+
+/* زر المشاركة يحاذي أزرار الاتصال والاتجاهات في نفس الصف */
+.qacts .share { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; }
+
+/* زر «الأقرب إليّ»: أيقونة موقع مرسومة بجوار النص */
+.filters .ghost.near { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; }
+.filters .ghost.near svg { flex: none; }
+.filters .ghost.near[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); }
+.card.empty .ghost { display: inline-flex; align-items: center; justify-content: center; margin-top: 10px; }

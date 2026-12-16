@@ -1,6 +1,7 @@
 // TABEEB | المرحلة 5: حجز المريض + لوحة المريض (حجوزاتي، الإشعارات، حسابي).
 import { cacheGet, cacheSet, cacheClear } from "./idb.js";
 import { pushState, enablePush, disablePush } from "./push.js";
+import { setTitle } from "./ui.js";
 // قواعد الحجز (الحدود، التكرار، التزامن) تُنفَّذ كلها في قاعدة البيانات؛ الواجهة تعرض فقط.
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -74,6 +75,8 @@ const CLOSE = {
 function toast(text, ok = true) {
   const d = document.createElement("div");
   d.className = "toast" + (ok ? "" : " bad");
+  d.setAttribute("role", "status");
+  d.setAttribute("aria-live", "polite");
   d.textContent = text;
   document.body.appendChild(d);
   setTimeout(() => d.remove(), 2800);
@@ -101,6 +104,7 @@ export async function renderBook(ctx, doctorId, oldId) {
   const { sb, app, stale, profile } = ctx;
   const head = `<header class="top"><a class="brand" href="#/">TABEEB | طبيب</a>
     <nav><a class="navlink" href="#/app">حجوزاتي</a></nav></header>`;
+  setTitle("حجز موعد");
   const shell = (inner) => (app.innerHTML = head + `<main class="wrap">${inner}</main>`);
   shell(`<p class="loading">جارٍ التحميل…</p>`);
 
@@ -242,6 +246,7 @@ export async function renderBook(ctx, doctorId, oldId) {
 // لوحة المريض
 // =====================================================================
 export async function renderPatient(ctx, profile) {
+  setTitle("حسابي");
   const { sb, app, stale, normalizePhone } = ctx;
   // عند الخروج نمسح النسخة المحلية من الحجوزات (حماية الخصوصية على الأجهزة المشتركة)
   const logout = async () => {

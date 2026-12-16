@@ -1,6 +1,7 @@
 // TABEEB | المرحلة 3: الصفحات العامة (تعمل بدون تسجيل دخول).
 // القراءة تتم بصلاحية الزائر (anon) وتحكمها سياسات RLS في قاعدة البيانات.
 import { showMap, validCoords, openLink, directionsLink } from "./map.js";
+import { setTitle } from "./ui.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -56,7 +57,17 @@ const FOOTER = `<footer class="foot">
   <p><bdi dir="ltr">© 2026 TABEEB</bdi></p></footer>`;
 
 function shell(ctx, inner) {
-  ctx.app.innerHTML = header(ctx) + `<main class="wrap">${inner}</main>` + FOOTER;
+  ctx.app.innerHTML =
+    `<button type="button" class="skip" data-skip>تخطي إلى المحتوى</button>` +
+    header(ctx) +
+    `<main class="wrap" id="main" tabindex="-1">${inner}</main>` +
+    FOOTER;
+  ctx.app.querySelector("[data-skip]")?.addEventListener("click", () => {
+    const m = ctx.app.querySelector("#main");
+    if (!m) return;
+    m.focus({ preventScroll: true });
+    m.scrollIntoView({ block: "start" });
+  });
 }
 
 function fail(ctx) {
@@ -65,7 +76,24 @@ function fail(ctx) {
   ctx.app.querySelector(".reload")?.addEventListener("click", () => location.reload());
 }
 
+// صفحة 404 حقيقية: تبقى في الرابط الخاطئ وتقترح مخرجاً واضحاً
+export function renderNotFound(ctx) {
+  setTitle("الصفحة غير موجودة");
+  shell(
+    ctx,
+    `<div class="card empty">
+      <h1>الصفحة غير موجودة</h1>
+      <p>الرابط الذي فتحته غير صحيح أو أن الصفحة نُقلت إلى مكان آخر.</p>
+      <div class="qacts">
+        <a class="btn" href="#/">العودة للرئيسية</a>
+        <a class="btn alt" href="#/search">البحث عن طبيب</a>
+      </div>
+    </div>`
+  );
+}
+
 function notFound(ctx, what) {
+  setTitle("غير موجود");
   shell(ctx, `<div class="card empty"><p>${esc(what)} غير موجود أو غير متاح.</p><a class="switch" href="#/">العودة للرئيسية</a></div>`);
 }
 
@@ -82,6 +110,37 @@ const badge = (status) => {
 };
 
 const fee = (v) => (v == null ? "" : `<span class="fee">$${Number(v)}</span>`);
+
+// أيقونات مرسومة بنفس سماكة الخط في بقية الشاشات (لا إيموجي كأيقونة)
+const PIN_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>`;
+
+// مشاركة الصفحة من الجوال: قائمة النظام عند توفرها، وإلا نسخ الرابط.
+const SHARE_BTN = (label = "مشاركة") =>
+  `<button class="ghost share" type="button" data-share aria-label="مشاركة هذه الصفحة">${label}</button>`;
+
+function wireShare(ctx, title) {
+  const b = ctx.app.querySelector("[data-share]");
+  if (!b) return;
+  const reset = () => setTimeout(() => (b.textContent = "مشاركة"), 2200);
+  b.addEventListener("click", async () => {
+    const url = location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, url });
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return; // أغلق المستخدم القائمة بنفسه
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      b.textContent = "تم نسخ الرابط";
+    } catch {
+      b.textContent = "تعذر النسخ";
+    }
+    reset();
+  });
+}
 
 function doctorCard(d, status) {
   const h = d.hospitals || {};
@@ -177,6 +236,7 @@ const section = (title, html) => (html ? `<h2 class="sec">${title}</h2>${html}` 
 // =====================================================================
 export async function renderHome(ctx) {
   const { sb, stale } = ctx;
+  setTitle("");
   shell(ctx, SKELETON);
   try {
     const [specs, cities, featured, ads, grouped] = await Promise.all([
@@ -247,6 +307,7 @@ export async function renderHome(ctx) {
 // =====================================================================
 export async function renderSearch(ctx) {
   const { sb, stale } = ctx;
+  setTitle("البحث");
   shell(ctx, `<p class="loading">جارٍ التحميل…</p>`);
   try {
     const [specs, cities] = await Promise.all([
@@ -266,12 +327,12 @@ export async function renderSearch(ctx) {
         <button type="button" class="tab" data-tab="hospitals">مستشفيات</button>
       </div>
       <form id="sf" class="filters" novalidate>
-        <input name="q" value="${esc(filters.q)}" placeholder="الاسم" autocomplete="off">
+        <input name="q" value="${esc(filters.q)}" placeholder="ابحث بالاسم" autocomplete="off">
+        <select name="spec" aria-label="التخصص"><option value="">كل التخصصات</option>${opts(specs, filters.spec)}</select>
         <select name="city" aria-label="المحافظة"><option value="">كل المحافظات</option>${opts(cities, filters.city)}</select>
-        <button class="ghost" id="near" type="button" aria-pressed="false">📍 الأقرب إليّ</button>
+        <button class="ghost near" id="near" type="button" aria-pressed="false">${PIN_ICON}<span data-lbl>الأقرب إليّ</span></button>
         <p class="msg" id="nearmsg" role="status"></p>
         <button class="linkbtn" id="clr" type="button" hidden>مسح الفلاتر</button>
-        <select name="spec" aria-label="التخصص"><option value="">كل التخصصات</option>${opts(specs, filters.spec)}</select>
       </form>
       <div id="res"></div>`
     );
@@ -287,16 +348,17 @@ export async function renderSearch(ctx) {
       const nb = f.querySelector("#near");
       nb.hidden = filters.tab !== "hospitals";
       nb.setAttribute("aria-pressed", String(!!filters.near));
-      nb.textContent = filters.near ? "📍 مرتبة حسب الأقرب (إلغاء)" : "📍 الأقرب إليّ";
+      nb.querySelector("[data-lbl]").textContent = filters.near ? "مرتبة حسب الأقرب (إلغاء)" : "الأقرب إليّ";
       if (filters.tab !== "hospitals") f.querySelector("#nearmsg").textContent = "";
       f.querySelector("#clr").hidden = !(filters.q.trim() || filters.city || (filters.tab === "doctors" && filters.spec) || filters.near);
     };
-    f.querySelector("#clr").addEventListener("click", () => {
+    const clearAll = () => {
       filters.q = ""; filters.city = ""; filters.spec = ""; filters.near = null;
       f.elements.q.value = ""; f.elements.city.value = ""; f.elements.spec.value = "";
       sync();
       run();
-    });
+    };
+    f.querySelector("#clr").addEventListener("click", clearAll);
 
     // الموقع يُستخدم داخل المتصفح فقط لحساب المسافة ولا يُرسل لأي خادم
     f.querySelector("#near").addEventListener("click", () => {
@@ -353,7 +415,9 @@ export async function renderSearch(ctx) {
         if (my !== seq || stale()) return;
         res.innerHTML = p.count
           ? `<div class="list">${p.html}</div>${p.more ? `<button class="ghost wide" id="more" type="button" data-next="${p.next}">عرض المزيد</button>` : ""}`
-          : `<div class="card empty"><p>لا توجد نتائج مطابقة.</p></div>`;
+          : `<div class="card empty"><p>لا توجد نتائج مطابقة لهذا البحث.</p>
+              <button class="ghost" id="clr2" type="button">مسح الفلاتر والبحث من جديد</button></div>`;
+        res.querySelector("#clr2")?.addEventListener("click", clearAll);
         bindMore(my);
       } catch {
         if (my === seq && !stale()) res.innerHTML = `<div class="card empty"><p>تعذر تحميل النتائج.</p></div>`;
@@ -466,6 +530,7 @@ export async function renderHospital(ctx, slug) {
     if (stale()) return;
     const h = hs[0];
     if (!h) return notFound(ctx, "المنشأة");
+    setTitle(h.name_ar);
 
     const [docs, ads, branches, revs] = await Promise.all([
       must(
@@ -512,9 +577,10 @@ export async function renderHospital(ctx, slug) {
           <div class="grow"><h1>${esc(h.name_ar)}</h1>
             <small>${esc(FTYPE[h.facility_type] || "")}${avg ? ` · ★ ${avg} (${revs.length})` : ""}</small></div></div>
         ${h.description ? `<p class="lead">${esc(h.description)}</p>` : ""}
-        ${h.phone || hasMap ? `<div class="qacts">
+        <div class="qacts">
           ${h.phone ? `<a class="btn" href="tel:${esc(h.phone)}">اتصال</a>` : ""}
-          ${hasMap ? `<a class="btn alt" href="${directionsLink(h.lat, h.lng)}" target="_blank" rel="noopener">الاتجاهات</a>` : ""}</div>` : ""}
+          ${hasMap ? `<a class="btn alt" href="${directionsLink(h.lat, h.lng)}" target="_blank" rel="noopener">الاتجاهات</a>` : ""}
+          ${SHARE_BTN()}</div>
         ${place || h.phone ? `<dl class="facts">
           ${place ? `<div><dt>العنوان</dt><dd>${esc(place)}</dd></div>` : ""}
           ${h.phone ? `<div><dt>الهاتف</dt><dd><a href="tel:${esc(h.phone)}" dir="ltr">${esc(h.phone)}</a></dd></div>` : ""}
@@ -530,6 +596,8 @@ export async function renderHospital(ctx, slug) {
       ${branches.length ? section("الفروع", branches.map((b) => `<div class="card"><strong>${esc(b.name_ar)}</strong><p class="info mut">${esc(b.address || "")} ${b.phone ? `· <a href="tel:${esc(b.phone)}" dir="ltr">${esc(b.phone)}</a>` : ""}${validCoords(b.lat, b.lng) ? ` · <a href="${openLink(b.lat, b.lng)}" target="_blank" rel="noopener">الموقع</a>` : ""}</p></div>`).join("")) : ""}
       ${ads.length ? section("الإعلانات والأخبار", `<div class="ads">${ads.map(adCard).join("")}</div>`) : ""}`
     );
+
+    wireShare(ctx, h.name_ar);
 
     // الخريطة تُحمَّل حين تقترب من الشاشة فقط (توفيراً للإنترنت)
     const mapEl = ctx.app.querySelector("#hmap");
@@ -571,6 +639,7 @@ export async function renderDoctor(ctx, id) {
     if (stale()) return;
     const d = ds[0];
     if (!d) return notFound(ctx, "الطبيب");
+    setTitle(d.full_name);
 
     const [sched, st, revs] = await Promise.all([
       must(sb.from("doctor_schedules").select("weekday,shift_type,start_time,end_time").eq("doctor_id", d.id).eq("is_active", true).order("weekday").order("start_time")),
@@ -595,6 +664,7 @@ export async function renderDoctor(ctx, id) {
             <small>${esc(d.specialties?.name_ar || "")}${avg ? ` · ★ ${avg} (${revs.length})` : ""}</small><br>
             ${badge(st[d.id] || "unavailable")}</div></div>
         <p class="hlink">يعمل في <a href="#/hospitals/${esc(h.slug)}">${esc(h.name_ar)}</a></p>
+        <div class="qacts">${SHARE_BTN()}</div>
         ${tiles ? `<div class="tiles">${tiles}</div>` : ""}
         ${d.qualifications ? `<dl class="facts"><div><dt>المؤهلات</dt><dd>${esc(d.qualifications)}</dd></div></dl>` : ""}
         ${d.bio ? `<p class="lead">${esc(d.bio)}</p>` : ""}
@@ -608,6 +678,7 @@ export async function renderDoctor(ctx, id) {
         ${d.consultation_fee != null ? `<div class="cta-fee"><small>سعر الكشف</small><strong><bdi dir="ltr">$${Number(d.consultation_fee)}</bdi></strong></div>` : ""}
         <a class="btn" href="#/book/${esc(d.id)}">احجز موعدًا</a></div>`
     );
+    wireShare(ctx, d.full_name);
   } catch {
     if (!stale()) fail(ctx);
   }
