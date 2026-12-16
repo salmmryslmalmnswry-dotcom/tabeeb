@@ -327,6 +327,7 @@ export async function renderOwnerPanel(ctx, profile) {
       <small class="mut">الباقة: ${esc(r.plan_name || "—")} · ${r.billing_period === "yearly" ? "سنوي" : "شهري"} · ${money(r.amount)} · ${date(r.created_at)}</small>
       ${r.note ? `<p class="info">ملاحظة المنشأة: ${esc(r.note)}</p>` : ""}
       <label>ملاحظة الاعتماد أو سبب الرفض<input id="rn-${r.id}" maxlength="300" placeholder="سبب الرفض يظهر لمدير المنشأة"></label>
+      <p class="msg" id="rm-${r.id}" role="alert"></p>
       <div class="acts">${receiptBtn(r)}
         <button class="btn sm" data-ok="${r.id}" type="button">اعتماد وتفعيل</button>
         <button class="ghost sm" data-no="${r.id}" type="button">رفض</button></div>
@@ -346,10 +347,17 @@ export async function renderOwnerPanel(ctx, profile) {
 
     const review = async (id, approve) => {
       const note = box.querySelector(`#rn-${id}`)?.value.trim() || null;
+      const msg = box.querySelector(`#rm-${id}`);
       if (!approve && !note) return toast("اكتب سبب الرفض ليظهر لمدير المنشأة.", false);
       if (approve && !confirm("اعتماد الطلب وتفعيل الباقة على المنشأة الآن؟")) return;
+      if (msg) msg.textContent = "";
       const { error: er } = await sb.rpc("owner_review_subscription_request", { p_id: id, p_approve: approve, p_note: note });
-      if (er) return toast(errMsg(er), false);
+      if (er) {
+        // نعرض نص الخطأ التقني في البطاقة مؤقتاً لتشخيص أي عطل بدقة
+        const raw = [er.message, er.details, er.hint].filter(Boolean).join(" · ");
+        if (msg) msg.textContent = raw || errMsg(er);
+        return toast(errMsg(er), false);
+      }
       toast(approve ? "تم اعتماد الاشتراك" : "تم رفض الطلب");
       show();
     };
@@ -357,7 +365,7 @@ export async function renderOwnerPanel(ctx, profile) {
     box.querySelectorAll("[data-no]").forEach((b) => b.addEventListener("click", () => review(Number(b.dataset.no), false)));
     box.querySelectorAll("[data-receipt]").forEach((b) => b.addEventListener("click", async () => {
       const { data: sg, error: er } = await sb.storage.from("payment-receipts").createSignedUrl(b.dataset.receipt, 600);
-      if (er || !sg?.signedUrl) return toast("تعذر فتح السند", false);
+      if (er || !sg?.signedUrl) return toast("تعذر فتح السند: " + (er?.message || "الملف غير موجود"), false);
       const a = document.createElement("a");
       a.href = sg.signedUrl; a.target = "_blank"; a.rel = "noopener";
       document.body.appendChild(a); a.click(); a.remove();
