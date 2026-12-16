@@ -43,6 +43,13 @@ function errMsg(e) {
   if (m.includes("ACCOUNT_ROLE_CONFLICT")) return "هذا الحساب له دور آخر ولا يمكن ربطه.";
   if (m.includes("INVALID_IMAGE_TYPE")) return "الصورة يجب أن تكون JPG أو PNG أو WebP.";
   if (m.includes("IMAGE_TOO_LARGE")) return "حجم الصورة كبير جداً، اختر صورة أصغر.";
+  if (m.includes("RECEIPT_TYPE")) return "السند يجب أن يكون صورة JPG أو PNG أو WebP أو ملف PDF.";
+  if (m.includes("RECEIPT_TOO_LARGE")) return "حجم السند يتجاوز 5 ميجابايت. اختر ملفاً أصغر.";
+  if (m.includes("RECEIPT_REQUIRED")) return "ارفع صورة سند الدفع أولاً.";
+  if (m.includes("REQUEST_PENDING")) return "لديك طلب اشتراك بانتظار مراجعة مالك المنصة. انتظر ردّه أو اسحب الطلب أولاً.";
+  if (m.includes("REQUEST_NOT_PENDING")) return "هذا الطلب لم يعد بانتظار المراجعة.";
+  if (m.includes("REQUEST_NOT_FOUND")) return "لم يُعثر على الطلب.";
+  if (m.includes("PLAN_NOT_FOUND")) return "الباقة غير متاحة حالياً، اختر باقة أخرى.";
   if (m.includes("ALREADY_LINKED")) return "هذا الحساب مرتبط بطبيب آخر في منشأتك.";
   if (m.includes("INVALID_STATUS")) return "لا يمكن تنفيذ هذا الإجراء على حالة الحجز الحالية.";
   if (m.includes("NO_ACTIVE_SUBSCRIPTION")) return "لا يوجد اشتراك ساري لمنشأتك.";
@@ -761,8 +768,98 @@ export async function renderHospitalAdmin(ctx, profile) {
   }
 
   // ------------------------------------------------------------------ الاشتراك
-  // صفحة واحدة تجمع: حالتك الحالية + تفاصيل كل باقة معروضة، حتى يعرف المدير
-  // ما يملكه وما يمكنه الترقية إليه دون سؤال أحد.
+  // حالة الاشتراك الحالية + كل الباقات + إرسال طلب اشتراك مع سند الدفع.
+  // الاعتماد النهائي يبقى عند مالك المنصة؛ هنا نُنشئ الطلب فقط.
+  const REQSTATUS = { pending: "بانتظار الاعتماد", approved: "معتمد", rejected: "مرفوض", cancelled: "ملغى" };
+  const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+  const RECEIPT_MAX_MB = 5;
+
+  async function uploadReceipt(file) {
+    if (!RECEIPT_TYPES.includes(file.type)) throw new Error("RECEIPT_TYPE");
+    if (file.size > RECEIPT_MAX_MB * 1024 * 1024) throw new Error("RECEIPT_TOO_LARGE");
+    let blob = file;
+    let type = file.type;
+    let ext = (file.name.split(".").pop() || "").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+    if (type !== "application/pdf") {
+      blob = await compressImage(file, 1600, 0.9);
+      type = "image/jpeg";
+      ext = "jpg";
+    }
+    const rand = Math.random().toString(36).slice(2, 8);
+    const path = `${h.id}/requests/${Date.now()}-${rand}.${ext}`;
+    const { error } = await sb.storage.from("payment-receipts").upload(path, blob, {
+      upsert: false, contentType: type, cacheControl: "3600",
+    });
+    if (error) throw error;
+    return path;
+  }
+
+  async function viewReceipt(path) {
+    const { data, error } = await sb.storage.from("payment-receipts").createSignedUrl(path, 600);
+    if (error || !data?.signedUrl) return toast("تعذر فتح السند", false);
+    const a = document.createElement("a");
+    a.href = data.signedUrl; a.target = "_blank"; a.rel = "noopener";
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  function requestForm(box, plan, onBack) {
+    const yearly = Number(plan.price_yearly || 0);
+    const monthly = Number(plan.price_monthly || 0);
+    setTitle(`طلب باقة ${plan.name_ar}`);
+    box.innerHTML = `<form class="card reqform" id="rf" novalidate>
+      <h2>طلب باقة: ${esc(plan.name_ar)}</h2>
+      <p class="mut smallnote">اختر الدورة، وارفع صورة سند التحويل أو ملف PDF. يُفعّل الاشتراك بعد اعتماد مالك المنصة.</p>
+      <label>الدورة
+        <select name="period">
+          <option value="monthly">شهري — ${monthly.toLocaleString()} دولار</option>
+          ${yearly > 0 ? `<option value="yearly">سنوي — ${yearly.toLocaleString()} دولار</option>` : ""}
+        </select></label>
+      <label>سند الدفع
+        <input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>
+        <small class="mut">صورة أو PDF، بحد أقصى ${RECEIPT_MAX_MB} ميجابايت.</small></label>
+      <label>ملاحظة للمالك (اختياري)
+        <textarea name="note" rows="2" maxlength="400" placeholder="مثال: حُوّل المبلغ من حساب المنشأة يوم الأحد."></textarea></label>
+      <p class="msg" id="rmsg" role="alert"></p>
+      <button class="btn" type="submit" id="rsend">إرسال الطلب</button>
+      <button class="ghost wide" id="rback" type="button">رجوع</button>
+    </form>`;
+    const rf = box.querySelector("#rf");
+    box.querySelector("#rback").addEventListener("click", onBack);
+    rf.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = box.querySelector("#rmsg");
+      const btn = box.querySelector("#rsend");
+      const file = rf.receipt.files[0];
+      if (!file) return (msg.textContent = "ارفع صورة سند الدفع أولاً.");
+      if (!RECEIPT_TYPES.includes(file.type)) return (msg.textContent = "السند يجب أن يكون صورة JPG أو PNG أو WebP أو ملف PDF.");
+      if (file.size > RECEIPT_MAX_MB * 1024 * 1024) return (msg.textContent = `حجم السند يتجاوز ${RECEIPT_MAX_MB} ميجابايت. اختر ملفاً أصغر.`);
+      msg.textContent = "";
+      btn.disabled = true;
+      btn.textContent = "جارٍ رفع السند…";
+      try {
+        const path = await uploadReceipt(file);
+        const { error } = await sb.rpc("request_subscription", {
+          p_hospital_id: h.id,
+          p_plan_id: plan.id,
+          p_period: rf.period.value,
+          p_receipt_path: path,
+          p_note: rf.note.value.trim() || null,
+        });
+        if (error) {
+          btn.disabled = false;
+          btn.textContent = "إرسال الطلب";
+          return (msg.textContent = errMsg(error));
+        }
+        toast("أُرسل الطلب، بانتظار اعتماد مالك المنصة");
+        show();
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = "إرسال الطلب";
+        msg.textContent = errMsg(err);
+      }
+    });
+  }
+
   async function sub(box, ok) {
     const [cur, plans, nDocs, nBranches, nStaff] = await Promise.all([
       sb.from("subscriptions")
@@ -777,13 +874,29 @@ export async function renderHospitalAdmin(ctx, profile) {
     ]);
     if (cur.error) throw cur.error;
     if (plans.error) throw plans.error;
+
+    // جدول الطلبات قد لا يكون منشأً بعد على قاعدة البيانات، فلا نُسقط الصفحة كلها
+    let reqData = [];
+    let reqDown = false;
+    try {
+      const rq = await sb.from("subscription_requests")
+        .select("id,plan_id,plan_name,billing_period,amount,receipt_path,note,status,review_note,created_at")
+        .eq("hospital_id", h.id).order("created_at", { ascending: false }).limit(8);
+      if (rq.error) reqDown = true;
+      else reqData = rq.data || [];
+    } catch {
+      reqDown = true;
+    }
     if (!ok()) return;
 
     const s0 = cur.data[0];
     const current = s0?.subscription_plans || null;
+    const pending = reqData.find((r) => r.status === "pending") || null;
+    const history = reqData.filter((r) => r.status !== "pending");
     const lim = (v) => (v == null ? "غير محدود" : v);
     const use = (n, max) => `${n} من ${lim(max)}`;
     const money = (v) => `<bdi dir="ltr">$${Number(v || 0).toLocaleString()}</bdi>`;
+    const date = (d) => esc(new Date(d).toLocaleDateString("ar"));
     const days = s0 ? Math.ceil((new Date(s0.ends_at) - new Date()) / 86400000) : null;
     const FEATURES = [
       ["qr_checkin", "تسجيل الحضور برمز QR"],
@@ -797,7 +910,7 @@ export async function renderHospitalAdmin(ctx, profile) {
               <span class="badge ${days > 0 ? "ok" : "warn"}">${esc(SUBSTATUS[s0.status] || s0.status)}</span></div>
             <div class="subleft"><small>${days > 0 ? "تنتهي بعد" : "انتهت قبل"}</small>
               <b>${Math.abs(days)} ${days > 0 ? "يوماً" : ""}</b>
-              <small>${esc(new Date(s0.ends_at).toLocaleDateString("ar"))}</small></div>
+              <small>${date(s0.ends_at)}</small></div>
           </div>
           <dl class="facts">
             <div><dt>الأطباء</dt><dd>${use(nDocs, current?.max_doctors)}</dd></div>
@@ -805,22 +918,43 @@ export async function renderHospitalAdmin(ctx, profile) {
             <div><dt>الموظفون</dt><dd>${use(nStaff, current?.max_staff)}</dd></div>
             <div><dt>الدفع</dt><dd>${s0.billing_period === "yearly" ? "سنوي" : "شهري"}</dd></div>
           </dl>
-          ${s0.starts_at ? `<p class="mut smallnote">بدأ الاشتراك في ${esc(new Date(s0.starts_at).toLocaleDateString("ar"))}</p>` : ""}
-          <p class="mut">لتجديد الاشتراك أو الترقية تواصل مع مالك المنصة.</p>
+          ${s0.starts_at ? `<p class="mut smallnote">بدأ الاشتراك في ${date(s0.starts_at)}</p>` : ""}
         </section>`
       : `<section class="card empty"><p>لا يوجد اشتراك مسجّل لمنشأتك.</p>
-          <small class="mut">تواصل مع مالك المنصة لتفعيل باقة، أو راجع الباقات أدناه.</small></section>`;
+          <small class="mut">اختر إحدى الباقات أدناه وأرسل سند الدفع، وسيعتمده مالك المنصة.</small></section>`;
+
+    const pendingCard = pending
+      ? `<section class="card reqpending">
+          <div class="subhead">
+            <div><h2>طلب بانتظار الاعتماد</h2>
+              <span class="badge warn">${esc(REQSTATUS.pending)}</span></div>
+            <div class="subleft"><small>أُرسل في</small><b class="reqdate">${date(pending.created_at)}</b></div>
+          </div>
+          <dl class="facts">
+            <div><dt>الباقة</dt><dd>${esc(pending.plan_name || "—")}</dd></div>
+            <div><dt>الدورة</dt><dd>${pending.billing_period === "yearly" ? "سنوية" : "شهرية"}</dd></div>
+            <div><dt>المبلغ</dt><dd>${money(pending.amount)}</dd></div>
+          </dl>
+          ${pending.note ? `<p class="mut smallnote">ملاحظتك: ${esc(pending.note)}</p>` : ""}
+          <div class="reqacts">
+            ${pending.receipt_path ? `<button class="ghost sm" data-receipt="${esc(pending.receipt_path)}" type="button">عرض السند</button>` : ""}
+            <button class="ghost sm danger" data-cancel="${pending.id}" type="button">سحب الطلب</button>
+          </div>
+          <p class="mut smallnote">لن يبدأ الاشتراك حتى يعتمد المالك السند. يمكنك سحب الطلب وإرسال غيره إذا كان السند غير واضح.</p>
+        </section>`
+      : "";
 
     const planCard = (p) => {
       const isCurrent = current && Number(p.id) === Number(current.id);
       const feats = FEATURES.filter(([k]) => p.features?.[k]).map(([, l]) => l);
+      const label = reqDown ? "الطلبات غير مفعّلة" : pending ? "طلب قيد المراجعة" : isCurrent ? "تجديد هذه الباقة" : "اختيار هذه الباقة";
       return `<article class="card plan${isCurrent ? " current" : ""}">
         <div class="plan-h">
           <h3>${esc(p.name_ar)}</h3>
           ${isCurrent ? `<span class="badge ok">باقتك الحالية</span>` : ""}
         </div>
         <p class="plan-price">${money(p.price_monthly)} <small>شهرياً</small>
-          <span class="sep">·</span> ${money(p.price_yearly)} <small>سنوياً</small></p>
+          ${Number(p.price_yearly || 0) > 0 ? `<span class="sep">·</span> ${money(p.price_yearly)} <small>سنوياً</small>` : ""}</p>
         <ul class="plan-specs">
           <li>الأطباء: ${lim(p.max_doctors)}</li>
           <li>الفروع: ${lim(p.max_branches)}</li>
@@ -828,13 +962,54 @@ export async function renderHospitalAdmin(ctx, profile) {
           ${p.trial_days ? `<li>تجربة مجانية ${p.trial_days} يوماً</li>` : ""}
         </ul>
         ${feats.length ? `<ul class="plan-feats">${feats.map((f) => `<li>${f}</li>`).join("")}</ul>` : ""}
+        <button class="btn plan-pick" data-plan="${p.id}" type="button" ${pending || reqDown ? "disabled" : ""}>${label}</button>
       </article>`;
     };
 
-    box.innerHTML = `${statusCard}
+    const historyCard = history.length
+      ? `<section class="card reqhist">
+          <h2>طلباتك السابقة</h2>
+          <ul class="reqlist">${history.map((r) => `
+            <li>
+              <div><b>${esc(r.plan_name || "—")}</b>
+                <small class="mut">${r.billing_period === "yearly" ? "سنوي" : "شهري"} · ${money(r.amount)} · ${date(r.created_at)}</small>
+                ${r.review_note ? `<small class="mut">رد المالك: ${esc(r.review_note)}</small>` : ""}</div>
+              <span class="badge ${r.status === "approved" ? "ok" : "off"}">${esc(REQSTATUS[r.status] || r.status)}</span>
+            </li>`).join("")}</ul>
+        </section>`
+      : "";
+
+    const setupNote = reqDown
+      ? `<div class="card note"><p>طلبات الاشتراك غير مفعّلة على الخادم بعد. راجع مالك المنصة لتفعيلها.</p></div>`
+      : "";
+
+    box.innerHTML = `${statusCard}${pendingCard}${setupNote}
       <h2 class="sec">الباقات المتاحة</h2>
       ${plans.data.length ? `<div class="plans">${plans.data.map(planCard).join("")}</div>`
-        : `<div class="card empty"><p>لا توجد باقات معروضة حالياً.</p></div>`}`;
+        : `<div class="card empty"><p>لا توجد باقات معروضة حالياً. تواصل مع مالك المنصة.</p></div>`}
+      ${historyCard}`;
+    setTitle("الاشتراك");
+
+    box.querySelectorAll("[data-plan]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const plan = plans.data.find((p) => Number(p.id) === Number(b.dataset.plan));
+        if (plan) requestForm(box, plan, show);
+      })
+    );
+    box.querySelectorAll("[data-receipt]").forEach((b) =>
+      b.addEventListener("click", () => viewReceipt(b.dataset.receipt))
+    );
+    const cancelBtn = box.querySelector("[data-cancel]");
+    if (cancelBtn) cancelBtn.addEventListener("click", async () => {
+      cancelBtn.disabled = true;
+      const { error } = await sb.rpc("cancel_subscription_request", { p_id: Number(cancelBtn.dataset.cancel) });
+      if (error) {
+        cancelBtn.disabled = false;
+        return toast(errMsg(error), false);
+      }
+      toast("تم سحب الطلب");
+      show();
+    });
   }
 
   draw();

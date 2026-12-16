@@ -39,6 +39,7 @@ python3 -m http.server 8080
 | `config.js` | رابط Supabase والمفتاح العام ومفتاح VAPID |
 | `security-fixes.sql` | إصلاحات صرامة الصلاحيات (RLS) المطبقة |
 | `policies-backup.sql` | نسخة السياسات قبل الإصلاح، للرجوع |
+| `subscription-requests.sql` | طلبات الاشتراك وسندات الدفع: الجدول والدوال ومجلد التخزين |
 | `_dev/preview.html` | معاينة بصرية للمكونات (ليست جزءاً من الموقع) |
 
 قاعدة البيانات على Supabase، والحماية الكاملة في سياسات RLS وليس في الواجهة.
@@ -52,7 +53,7 @@ python3 -m http.server 8080
 `profiles`, `hospitals`, `hospital_branches`, `hospital_staff`, `doctors`, `specialties`,
 `cities`, `areas`, `doctor_schedules`, `doctor_shifts`, `doctor_leaves`, `appointments`,
 `queue_entries`, `checkins`, `reviews`, `advertisements`, `notifications`, `payments`,
-`subscriptions`, `subscription_plans`, `support_tickets`, `push_subscriptions`,
+`subscriptions`, `subscription_plans`, `subscription_requests`, `support_tickets`, `push_subscriptions`,
 `platform_settings`, `audit_logs`.
 
 والدوال (RPC) التي تستدعيها الواجهة:
@@ -64,7 +65,8 @@ doctor_availability, doctors_public_status, set_doctor_live_status, mark_doctor_
 mark_no_show, generate_shifts, regenerate_qr_token, add_staff, remove_staff,
 request_hospital_registration, owner_create_hospital, owner_set_hospital_status,
 owner_set_subscription, owner_dashboard_stats, owner_review_ad, owner_retract_ad,
-owner_review_review, owner_broadcast_notification
+owner_review_review, owner_broadcast_notification,
+request_subscription, cancel_subscription_request, owner_review_subscription_request
 ```
 
 ### قواعد أمنية يجب الحفاظ عليها
@@ -72,6 +74,17 @@ owner_review_review, owner_broadcast_notification
 - `profiles.role` و`is_active` لا يغيّرهما المستخدم نفسه. يمنعه trigger `profiles_guard`.
 - `hospitals.status` و`is_featured` و`requested_by` للمشرف العام فقط. يمنعه trigger `hospitals_guard`.
 - الإعلان يبقى `pending` حتى يعتمده المشرف؛ `ads_update` تمنع تعديل السعر أو التواريخ أو الحالة.
+
+**ملاحظة:** سندات الدفع تُحفظ في Bucket خاص اسمه `payment-receipts`، والوصول إليه عبر روابط موقّعة قصيرة الأجل فقط.
+
+### مسار الاشتراك
+
+1. مدير المنشأة يفتح «الاشتراك»، يختار الباقة والدورة، ويرفع سند الدفع (صورة أو PDF حتى 5 ميجابايت).
+2. الطلب يُسجَّل بحالة `pending` عبر `request_subscription`، ويُشعر مالك المنصة.
+3. مالك المنصة يعتمده من «طلبات الاشتراك» في لوحته، فيُفعّل الاشتراك عبر `owner_set_subscription` نفسها المستخدمة يدوياً.
+4. يمكن للمنشأة سحب الطلب قبل المراجعة، ويرى الطرفان حالة الطلب وملاحظات المراجعة.
+
+المبلغ يُحسب داخل قاعدة البيانات من أسعار الباقة وقت الطلب، لا من المتصفح.
 
 **مهم:** بعد تفعيل الـ triggers، اعتماد المنشآت أو تغيير حالتها يتم من حساب `super_admin` داخل الموقع، لا من محرر SQL (المحرر بلا جلسة مستخدم، فيُرفض التغيير).
 

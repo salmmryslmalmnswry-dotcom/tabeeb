@@ -291,3 +291,24 @@ button .ico { flex: none; }
   content: ""; position: absolute; inset-inline-start: 0; top: .68em;
   width: 6px; height: 6px; border-radius: 50%; background: var(--teal);
 }
+
+/* ===== طلبات الاشتراك وسند الدفع (v9) ===== */
+.reqform .smallnote { margin: 0 0 12px; }
+.reqform input[type="file"] { padding: 9px 10px; background: #fff; font-size: .9rem; }
+.reqform input[type="file"]::file-selector-button {
+  font: inherit; margin-inline-end: 10px; padding: 6px 12px; border-radius: 8px;
+  border: 1px solid var(--line); background: #F4F8FB; color: var(--ink); cursor: pointer;
+}
+.reqpending .subhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.reqpending .subhead h2 { margin: 0 0 4px; }
+.reqacts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.plan-pick { width: 100%; margin-top: 12px; }
+.plan-pick[disabled] { opacity: .55; cursor: not-allowed; }
+.reqlist { list-style: none; margin: 8px 0 0; padding: 0; }
+.reqlist li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.reqlist li:first-child { border-top: 0; padding-top: 0; }
+.reqlist small { display: block; }
+.reqdate { font-size: .95rem !important; }
+.ghost.danger { color: #B42318; border-color: #F0C2BC; }
+.ghost.danger:hover { background: #FDF1F0; }
+.rowx + .rowx { margin-top: 2px; }

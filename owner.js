@@ -6,8 +6,9 @@ const HSTATUS = { pending: "قيد المراجعة", active: "نشطة", suspen
 const FTYPE = { hospital: "مستشفى", clinic: "عيادة", dispensary: "مستوصف" };
 const SUBSTATUS = { trial: "تجريبي", active: "نشط", expired: "منتهي", suspended: "معلّق", cancelled: "ملغى" };
 const TABS = [
-  ["home", "الرئيسية"], ["hospitals", "المستشفيات"], ["plans", "الباقات"],
-  ["geo", "المحافظات"], ["specs", "التخصصات"], ["ads", "الإعلانات"], ["reviews", "التقييمات"], ["notify", "الإشعارات"], ["tickets", "الدعم"],
+  ["home", "الرئيسية"], ["hospitals", "المستشفيات"], ["subreqs", "طلبات الاشتراك"],
+  ["plans", "الباقات"], ["geo", "المحافظات"], ["specs", "التخصصات"], ["ads", "الإعلانات"],
+  ["reviews", "التقييمات"], ["notify", "الإشعارات"], ["tickets", "الدعم"],
 ];
 
 function errMsg(e) {
@@ -24,6 +25,9 @@ function errMsg(e) {
     ["REVIEW_NOT_FOUND", "التقييم غير موجود أو رُوجع مسبقاً."],
     ["TITLE_REQUIRED", "اكتب عنوان الإشعار."],
     ["HOSPITAL_NOT_FOUND", "المنشأة غير موجودة."],
+    ["REQUEST_NOT_FOUND", "طلب الاشتراك غير موجود."],
+    ["REQUEST_NOT_PENDING", "هذا الطلب روجع مسبقاً."],
+    ["REQUEST_PENDING", "توجد مراجعة معلّقة أخرى لنفس المنشأة."],
     ["INVALID_RANGE", "المدة غير صحيحة."],
     ["INVALID_AMOUNT", "المبلغ غير صحيح."],
     ["FORBIDDEN", "ليست لديك صلاحية لهذا الإجراء."],
@@ -54,7 +58,7 @@ export async function renderOwnerPanel(ctx, profile) {
     app.innerHTML = `
     <header class="top"><div><span class="brand">TABEEB | طبيب</span><small>مالك المنصة · ${esc(profile.full_name)}</small></div>
       <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav></header>
-    <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
+    <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}" aria-pressed="${k === tab}">${l}</button>`).join("")}</div>
     <main class="wrap" id="tabc"></main>`;
     app.querySelector("#out").addEventListener("click", logout);
     app.querySelectorAll(".tb").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; draw(); }));
@@ -67,7 +71,7 @@ export async function renderOwnerPanel(ctx, profile) {
     const box = app.querySelector("#tabc");
     box.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
     try {
-      await { home, hospitals, plans, geo, specs, ads, reviews, notify, tickets }[tab](box, ok);
+      await { home, hospitals, subreqs, plans, geo, specs, ads, reviews, notify, tickets }[tab](box, ok);
     } catch {
       if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
     }
@@ -75,10 +79,14 @@ export async function renderOwnerPanel(ctx, profile) {
 
   // ================================================================ الرئيسية
   async function home(box, ok) {
-    const { data, error } = await sb.rpc("owner_dashboard_stats");
-    if (error) throw error;
+    const [stats, reqs] = await Promise.all([
+      sb.rpc("owner_dashboard_stats"),
+      sb.from("subscription_requests").select("id", { count: "exact", head: true }).eq("status", "pending"),
+    ]);
+    if (stats.error) throw stats.error;
     if (!ok()) return;
-    const s = data;
+    const s = stats.data;
+    const pendingReqs = reqs.error ? 0 : reqs.count || 0;
     const stat = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
     box.innerHTML = `
       <div class="stats">
@@ -91,8 +99,10 @@ export async function renderOwnerPanel(ctx, profile) {
         <p class="info">الإجمالي: ${Number(s.revenue_total).toLocaleString()} $</p>
         <p class="info">آخر 30 يوماً: ${Number(s.revenue_30d).toLocaleString()} $</p></section>
       ${s.pending_hospitals ? `<div class="banner">يوجد ${s.pending_hospitals} طلب تسجيل بانتظار المراجعة. <a href="#" id="go1">عرضها</a></div>` : ""}
+      ${pendingReqs ? `<div class="banner">يوجد ${pendingReqs} طلب اشتراك بانتظار اعتمادك. <a href="#" id="go2">عرضها</a></div>` : ""}
       ${s.open_tickets ? `<div class="card note"><p>تذاكر دعم مفتوحة: ${s.open_tickets}</p></div>` : ""}`;
     box.querySelector("#go1")?.addEventListener("click", (e) => { e.preventDefault(); tab = "hospitals"; draw(); });
+    box.querySelector("#go2")?.addEventListener("click", (e) => { e.preventDefault(); tab = "subreqs"; draw(); });
   }
 
   // ================================================================ المستشفيات
@@ -278,6 +288,80 @@ export async function renderOwnerPanel(ctx, profile) {
       toast("تم الحفظ");
       show();
     });
+  }
+
+  // ================================================================ طلبات الاشتراك
+  const REQSTATUS = { pending: "بانتظار الاعتماد", approved: "معتمد", rejected: "مرفوض", cancelled: "ملغى" };
+
+  async function subreqs(box, ok) {
+    const { data, error } = await sb.from("subscription_requests")
+      .select("id,hospital_id,plan_name,billing_period,amount,receipt_path,note,status,review_note,created_at")
+      .order("created_at", { ascending: false }).limit(100);
+    if (error) {
+      if (!ok()) return;
+      if (/PGRST205|42P01|does not exist/i.test(error.message || "")) {
+        box.innerHTML = `<div class="card note"><p>جدول طلبات الاشتراك غير موجود بعد. شغّل ملف <code>subscription-requests.sql</code> في Supabase ← SQL Editor.</p></div>`;
+        return;
+      }
+      throw error;
+    }
+
+    // أسماء المنشآت تُجلب منفصلة، حتى لا نعتمد على تسمية العلاقة في PostgREST
+    const ids = [...new Set(data.map((r) => r.hospital_id))];
+    let names = {};
+    if (ids.length) {
+      const { data: hs } = await sb.from("hospitals").select("id,name_ar").in("id", ids);
+      names = Object.fromEntries((hs || []).map((x) => [x.id, x.name_ar]));
+    }
+    if (!ok()) return;
+
+    const money = (v) => `<bdi dir="ltr">$${Number(v || 0).toLocaleString()}</bdi>`;
+    const date = (d) => esc(new Date(d).toLocaleDateString("ar"));
+    const receiptBtn = (r) => (r.receipt_path
+      ? `<button class="ghost sm" data-receipt="${esc(r.receipt_path)}" type="button">عرض السند</button>` : "");
+    const pending = data.filter((r) => r.status === "pending");
+    const done = data.filter((r) => r.status !== "pending");
+
+    const pendingCard = (r) => `<div class="card reqpending">
+      <strong>${esc(names[r.hospital_id] || "منشأة")}</strong> <span class="badge warn">${REQSTATUS.pending}</span>
+      <small class="mut">الباقة: ${esc(r.plan_name || "—")} · ${r.billing_period === "yearly" ? "سنوي" : "شهري"} · ${money(r.amount)} · ${date(r.created_at)}</small>
+      ${r.note ? `<p class="info">ملاحظة المنشأة: ${esc(r.note)}</p>` : ""}
+      <label>ملاحظة الاعتماد أو سبب الرفض<input id="rn-${r.id}" maxlength="300" placeholder="سبب الرفض يظهر لمدير المنشأة"></label>
+      <div class="acts">${receiptBtn(r)}
+        <button class="btn sm" data-ok="${r.id}" type="button">اعتماد وتفعيل</button>
+        <button class="ghost sm" data-no="${r.id}" type="button">رفض</button></div>
+    </div>`;
+
+    const doneRow = (r) => `<div class="rowx">
+      <span><b>${esc(names[r.hospital_id] || "منشأة")}</b>
+        <small class="mut">${esc(r.plan_name || "—")} · ${money(r.amount)} · ${date(r.created_at)}</small>
+        ${r.review_note ? `<small class="mut">ملاحظة: ${esc(r.review_note)}</small>` : ""}</span>
+      <span class="badge ${r.status === "approved" ? "ok" : "off"}">${esc(REQSTATUS[r.status] || r.status)}</span>
+    </div>`;
+
+    box.innerHTML = pending.length
+      ? `<h2 class="sec">بانتظار الاعتماد (${pending.length})</h2>${pending.map(pendingCard).join("")}`
+      : `<div class="card empty"><p>لا توجد طلبات اشتراك بانتظار الاعتماد.</p></div>`;
+    if (done.length) box.innerHTML += `<h2 class="sec">طلبات مراجَعة</h2><div class="card">${done.map(doneRow).join("")}</div>`;
+
+    const review = async (id, approve) => {
+      const note = box.querySelector(`#rn-${id}`)?.value.trim() || null;
+      if (!approve && !note) return toast("اكتب سبب الرفض ليظهر لمدير المنشأة.", false);
+      if (approve && !confirm("اعتماد الطلب وتفعيل الباقة على المنشأة الآن؟")) return;
+      const { error: er } = await sb.rpc("owner_review_subscription_request", { p_id: id, p_approve: approve, p_note: note });
+      if (er) return toast(errMsg(er), false);
+      toast(approve ? "تم اعتماد الاشتراك" : "تم رفض الطلب");
+      show();
+    };
+    box.querySelectorAll("[data-ok]").forEach((b) => b.addEventListener("click", () => review(Number(b.dataset.ok), true)));
+    box.querySelectorAll("[data-no]").forEach((b) => b.addEventListener("click", () => review(Number(b.dataset.no), false)));
+    box.querySelectorAll("[data-receipt]").forEach((b) => b.addEventListener("click", async () => {
+      const { data: sg, error: er } = await sb.storage.from("payment-receipts").createSignedUrl(b.dataset.receipt, 600);
+      if (er || !sg?.signedUrl) return toast("تعذر فتح السند", false);
+      const a = document.createElement("a");
+      a.href = sg.signedUrl; a.target = "_blank"; a.rel = "noopener";
+      document.body.appendChild(a); a.click(); a.remove();
+    }));
   }
 
   // ================================================================ المحافظات والمديريات
