@@ -111,6 +111,12 @@ const badge = (status) => {
 
 const fee = (v) => (v == null ? "" : `<span class="fee">$${Number(v)}</span>`);
 
+// تقييم بالنجوم: أيقونة مرسومة تُقرأ مرة واحدة، لا خمسة رموز متتابعة
+const stars = (n) =>
+  `<span class="stars" role="img" aria-label="${Number(n)} من 5">${[1, 2, 3, 4, 5]
+    .map((i) => `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" class="${i <= n ? "on" : ""}"><path d="M12 3.4l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 16.92l-5.3 2.79 1.01-5.9L3.42 9.63l5.93-.86z"/></svg>`)
+    .join("")}</span>`;
+
 // أيقونات مرسومة بنفس سماكة الخط في بقية الشاشات (لا إيموجي كأيقونة)
 const PIN_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>`;
 
@@ -185,6 +191,19 @@ async function statusMap(sb, ids) {
   const rows = await must(sb.from("doctors_public_status").select("doctor_id,status").in("doctor_id", ids));
   return Object.fromEntries(rows.map((r) => [r.doctor_id, r.status]));
 }
+
+// هل الطبيب معه مريض الآن؟ وكم منتظراً؟ (بلا أسماء مرضى؛ إن لم يُشغَّل ملف SQL بعد نرجع null)
+async function queueInfo(sb, doctorId) {
+  const { data, error } = await sb.rpc("doctor_queue_info", { p_doctor_id: doctorId });
+  return error ? null : data;
+}
+
+const queueLine = (t) =>
+  !t ? "" :
+  (t.busy
+    ? `الطبيب الآن معه مريض${t.current_ticket != null ? ` (رقم ${esc(t.current_ticket)})` : ""}`
+    : "لا يوجد مريض قيد الكشف الآن") +
+  (Number(t.waiting) > 0 ? ` · في الانتظار: ${esc(t.waiting)}` : "");
 
 // يجلب عدة حالات في استعلام واحد بدل استعلام لكل حالة (أسرع على الشبكات البطيئة)
 async function doctorsByStatuses(sb, statuses, limitEach = 8) {
@@ -323,8 +342,8 @@ export async function renderSearch(ctx) {
       ctx,
       `<h1 class="sr">البحث عن طبيب أو مستشفى</h1>
       <div class="tabs">
-        <button type="button" class="tab" data-tab="doctors">أطباء</button>
-        <button type="button" class="tab" data-tab="hospitals">مستشفيات</button>
+        <button type="button" class="tab" data-tab="doctors" aria-pressed="false">أطباء</button>
+        <button type="button" class="tab" data-tab="hospitals" aria-pressed="false">مستشفيات</button>
       </div>
       <form id="sf" class="filters" novalidate>
         <input name="q" value="${esc(filters.q)}" placeholder="ابحث بالاسم" autocomplete="off">
@@ -343,7 +362,11 @@ export async function renderSearch(ctx) {
     let seq = 0;
 
     const sync = () => {
-      tabs.forEach((t) => t.classList.toggle("on", t.dataset.tab === filters.tab));
+      tabs.forEach((t) => {
+        const on = t.dataset.tab === filters.tab;
+        t.classList.toggle("on", on);
+        t.setAttribute("aria-pressed", String(on));
+      });
       f.elements.spec.hidden = filters.tab !== "doctors";
       const nb = f.querySelector("#near");
       nb.hidden = filters.tab !== "hospitals";
@@ -532,7 +555,7 @@ export async function renderHospital(ctx, slug) {
     if (!h) return notFound(ctx, "المنشأة");
     setTitle(h.name_ar);
 
-    const [docs, ads, branches, revs] = await Promise.all([
+    const [docs, ads, branches, revs, revTexts] = await Promise.all([
       must(
         sb.from("doctors").select("id,full_name,photo_url,consultation_fee,specialties(name_ar)")
           .eq("hospital_id", h.id).eq("is_active", true).order("full_name")
@@ -540,6 +563,11 @@ export async function renderHospital(ctx, slug) {
       publicAds(sb, (q) => q.eq("hospital_id", h.id)),
       must(sb.from("hospital_branches").select("id,name_ar,address,phone,lat,lng").eq("hospital_id", h.id).eq("is_active", true)),
       must(sb.from("reviews").select("rating").eq("hospital_id", h.id).eq("status", "approved").limit(500)),
+      must(
+        sb.from("reviews").select("rating,comment,created_at").eq("hospital_id", h.id)
+          .eq("status", "approved").not("comment", "is", null)
+          .order("created_at", { ascending: false }).limit(10)
+      ),
     ]);
     const st = await statusMap(sb, docs.map((d) => d.id));
     if (stale()) return;
@@ -594,6 +622,7 @@ export async function renderHospital(ctx, slug) {
       ${deptChips ? section("الأقسام والتخصصات", `<div class="chips">${deptChips}</div>`) : ""}
       ${section("الأطباء", docHtml || `<div class="card empty"><p>لم تُضف قائمة الأطباء بعد.</p></div>`)}
       ${branches.length ? section("الفروع", branches.map((b) => `<div class="card"><strong>${esc(b.name_ar)}</strong><p class="info mut">${esc(b.address || "")} ${b.phone ? `· <a href="tel:${esc(b.phone)}" dir="ltr">${esc(b.phone)}</a>` : ""}${validCoords(b.lat, b.lng) ? ` · <a href="${openLink(b.lat, b.lng)}" target="_blank" rel="noopener">الموقع</a>` : ""}</p></div>`).join("")) : ""}
+      ${revTexts.length ? section("آراء المراجعين", revTexts.map((r) => `<div class="card"><div class="revhead">${stars(r.rating)}<small class="mut">${esc(new Date(r.created_at).toLocaleDateString("ar"))}</small></div><p>${esc(r.comment)}</p></div>`).join("")) : ""}
       ${ads.length ? section("الإعلانات والأخبار", `<div class="ads">${ads.map(adCard).join("")}</div>`) : ""}`
     );
 
@@ -641,10 +670,11 @@ export async function renderDoctor(ctx, id) {
     if (!d) return notFound(ctx, "الطبيب");
     setTitle(d.full_name);
 
-    const [sched, st, revs] = await Promise.all([
+    const [sched, st, revs, qinfo] = await Promise.all([
       must(sb.from("doctor_schedules").select("weekday,shift_type,start_time,end_time").eq("doctor_id", d.id).eq("is_active", true).order("weekday").order("start_time")),
       statusMap(sb, [d.id]),
       must(sb.from("reviews").select("rating,comment,created_at").eq("doctor_id", d.id).eq("status", "approved").order("created_at", { ascending: false }).limit(10)),
+      queueInfo(sb, d.id),
     ]);
     if (stale()) return;
 
@@ -663,6 +693,7 @@ export async function renderDoctor(ctx, id) {
           <div class="grow"><h1>${esc(d.full_name)}</h1>
             <small>${esc(d.specialties?.name_ar || "")}${avg ? ` · ★ ${avg} (${revs.length})` : ""}</small><br>
             ${badge(st[d.id] || "unavailable")}</div></div>
+        ${qinfo ? `<p class="info livenow" id="dqueue">${queueLine(qinfo)}</p>` : ""}
         <p class="hlink">يعمل في <a href="#/hospitals/${esc(h.slug)}">${esc(h.name_ar)}</a></p>
         <div class="qacts">${SHARE_BTN()}</div>
         ${tiles ? `<div class="tiles">${tiles}</div>` : ""}
@@ -672,13 +703,22 @@ export async function renderDoctor(ctx, id) {
       <section class="card"><h2>مواعيد الدوام</h2>
         ${sched.length ? `<dl class="facts">${sched.map((s) => `<div><dt>${DAYS[s.weekday]}</dt><dd>${SHIFT[s.shift_type] || ""} <bdi dir="ltr">${hhmm(s.start_time)} - ${hhmm(s.end_time)}</bdi></dd></div>`).join("")}</dl>` : `<p class="info mut">لم تُحدد مواعيد الدوام بعد.</p>`}
       </section>
-      ${revs.length ? section("التقييمات", revs.map((r) => `<div class="card"><span>${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</span>${r.comment ? `<p>${esc(r.comment)}</p>` : ""}</div>`).join("")) : ""}
+      ${revs.length ? section("التقييمات", revs.map((r) => `<div class="card"><div class="revhead">${stars(r.rating)}<small class="mut">${esc(new Date(r.created_at).toLocaleDateString("ar"))}</small></div>${r.comment ? `<p>${esc(r.comment)}</p>` : ""}</div>`).join("")) : ""}
       <div class="cta-gap"></div>
       <div class="cta" role="region" aria-label="الحجز">
         ${d.consultation_fee != null ? `<div class="cta-fee"><small>سعر الكشف</small><strong><bdi dir="ltr">$${Number(d.consultation_fee)}</bdi></strong></div>` : ""}
         <a class="btn" href="#/book/${esc(d.id)}">احجز موعدًا</a></div>`
     );
     wireShare(ctx, d.full_name);
+    // تحديث مؤشر «الطبيب معه مريض الآن» تلقائياً ما دامت الصفحة مفتوحة
+    const qEl = ctx.app.querySelector("#dqueue");
+    if (qEl) {
+      const qt = setInterval(async () => {
+        if (!qEl.isConnected) return clearInterval(qt);
+        const t = await queueInfo(sb, d.id);
+        if (t && qEl.isConnected) qEl.innerHTML = queueLine(t);
+      }, 15000);
+    }
   } catch {
     if (!stale()) fail(ctx);
   }

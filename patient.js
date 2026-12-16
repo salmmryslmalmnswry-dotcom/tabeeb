@@ -406,7 +406,7 @@ export async function renderPatient(ctx, profile) {
             <p class="appt-meta"><span class="sr">${dateLabel(a.appointment_date)}</span><bdi dir="ltr">${hhmm(a.appointment_time)}</bdi> <span class="badge ${cls}">${label}</span></p></div>
         </div>
         <p class="appt-no">رقم الحجز <b dir="ltr">${esc(a.booking_number)}</b></p>
-        ${["checked_in", "in_consultation"].includes(a.status) ? `<div class="qs" data-qs="${esc(a.id)}"></div>` : ""}
+        ${["checked_in", "in_consultation"].includes(a.status) ? `<div class="qs" data-qs="${esc(a.id)}" data-did="${esc(a.doctor_id)}"></div>` : ""}
         <div class="qrbox" data-qrbox="${esc(a.id)}"></div>
         ${a.status === "completed" && !reviewed.has(a.id) ? `<div class="rev" data-rev="${esc(a.id)}" data-hid="${esc(a.hospital_id)}" data-did="${esc(a.doctor_id)}"></div>` : ""}
         ${a.status === "confirmed" ? `<div class="acts">
@@ -477,12 +477,30 @@ export async function renderPatient(ctx, profile) {
       })
     );
 
+    const qInfoText = (t) => !t ? "" :
+      (t.busy
+        ? `الطبيب الآن معه مريض${t.current_ticket != null ? ` (رقم ${esc(t.current_ticket)})` : ""}`
+        : "لا يوجد مريض قيد الكشف الآن") +
+      (Number(t.waiting) > 0 ? ` · في الانتظار: ${esc(t.waiting)}` : "");
     const pollQs = async () => {
       for (const el of box.querySelectorAll("[data-qs]")) {
-        const { data: s } = await sb.rpc("my_queue_status", { p_appointment_id: el.dataset.qs });
+        const [qs, qi] = await Promise.all([
+          sb.rpc("my_queue_status", { p_appointment_id: el.dataset.qs }),
+          el.dataset.did
+            ? sb.rpc("doctor_queue_info", { p_doctor_id: el.dataset.did })
+            : Promise.resolve({ data: null }),
+        ]);
+        const s = qs?.data;
         if (!s || !el.isConnected) continue;
+        const info = qi?.error ? null : qi?.data;
         el.innerHTML = `<p class="queue"><span class="big">رقم دورك: ${esc(s.ticket_number)}</span><br>
-          ${s.status === "waiting" ? `أمامك: ${esc(s.ahead)} مرضى<br>` : ""}حالة دورك: ${esc(CLOSE[s.closeness] || "")}</p>`;
+          ${s.status === "waiting" ? `أمامك: ${esc(s.ahead)} مرضى<br>` : ""}حالة دورك: ${esc(CLOSE[s.closeness] || "")}</p>
+          ${info ? `<p class="qdoc">${qInfoText(info)}</p>` : ""}`;
+        const prev = el.dataset.close;
+        if (prev && prev !== s.closeness && ["next", "in_consultation"].includes(s.closeness)) {
+          toast(s.closeness === "next" ? "أنت التالي في الدور" : "حان دورك الآن");
+        }
+        el.dataset.close = s.closeness || "";
       }
     };
     if (box.querySelector("[data-qs]")) {

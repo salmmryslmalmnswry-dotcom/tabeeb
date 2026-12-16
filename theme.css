@@ -318,3 +318,7 @@ button .ico { flex: none; }
 .geoareas > summary { cursor: pointer; font-weight: 700; color: var(--brand); padding: 6px 0; }
 .geoareas > summary::marker { color: var(--muted); }
 .geoareas > summary + div { padding-bottom: 4px; }
+
+/* ===== مؤشر حالة الطابور للمريض والزائر ===== */
+.qdoc { margin: 4px 0 0; font-size: .9rem; color: var(--muted); }
+.livenow { margin: 10px 0 0; }
