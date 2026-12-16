@@ -375,8 +375,10 @@ export async function renderOwnerPanel(ctx, profile) {
       ${cities.map((c) => `<div class="card">
         <strong>${esc(c.name_ar)}</strong> ${c.is_active ? "" : `<span class="badge off">موقوفة</span>`}
         <button class="ghost sm" data-togc="${c.id}" data-v="${!c.is_active}" type="button">${c.is_active ? "إيقاف" : "تفعيل"}</button>
-        <div style="margin-top:8px">${(c.areas || []).map((a) => `<div class="rowx"><span>${esc(a.name_ar)} ${a.is_active ? "" : `<span class="badge off">موقوفة</span>`}</span>
-          <button class="ghost sm" data-toga="${a.id}" data-v="${!a.is_active}" type="button">${a.is_active ? "إيقاف" : "تفعيل"}</button></div>`).join("")}</div>
+        <details class="geoareas"><summary>المديريات (${(c.areas || []).length})</summary>
+          <div>${(c.areas || []).length ? (c.areas || []).map((a) => `<div class="rowx"><span>${esc(a.name_ar)} ${a.is_active ? "" : `<span class="badge off">موقوفة</span>`}</span>
+            <button class="ghost sm" data-toga="${a.id}" data-v="${!a.is_active}" type="button">${a.is_active ? "إيقاف" : "تفعيل"}</button></div>`).join("") : `<p class="mut">لا توجد مديريات بعد.</p>`}</div>
+        </details>
         <form class="sub-form" data-areaf="${c.id}"><input name="name" placeholder="اسم مديرية جديدة" required><button class="btn sm" type="submit">إضافة مديرية</button></form>
       </div>`).join("")}`;
     box.querySelector("#cf").addEventListener("submit", async (e) => {

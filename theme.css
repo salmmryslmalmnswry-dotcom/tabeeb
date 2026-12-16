@@ -312,3 +312,9 @@ button .ico { flex: none; }
 .ghost.danger { color: #B42318; border-color: #F0C2BC; }
 .ghost.danger:hover { background: #FDF1F0; }
 .rowx + .rowx { margin-top: 2px; }
+
+/* ===== مديريات المحافظات في لوحة المالك ===== */
+.geoareas { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
+.geoareas > summary { cursor: pointer; font-weight: 700; color: var(--brand); padding: 6px 0; }
+.geoareas > summary::marker { color: var(--muted); }
+.geoareas > summary + div { padding-bottom: 4px; }
