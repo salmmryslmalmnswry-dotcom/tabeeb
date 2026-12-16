@@ -251,3 +251,43 @@ main[tabindex="-1"]:focus-visible { outline: none; }
 .filters .ghost.near svg { flex: none; }
 .filters .ghost.near[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); }
 .card.empty .ghost { display: inline-flex; align-items: center; justify-content: center; margin-top: 10px; }
+
+/* ===== التقييمات (v6) ===== */
+.stars { display: inline-flex; align-items: center; gap: 2px; }
+.stars svg { fill: #DDE4EA; }
+.stars svg.on { fill: #E0A32E; }
+.revhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.revhead small { font-size: .8rem; }
+
+/* ===== أيقونات الحالة (v7) ===== */
+.ih { display: flex; align-items: center; gap: 8px; }
+.ih .ico { flex: none; }
+.bicon { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 6px; }
+.bicon .ico { flex: none; }
+.banner .bicon ~ .bicon { margin-inline-start: 2px; }
+.banner { display: block; }
+button .ico { flex: none; }
+.ghost .ico { margin-inline-end: 6px; vertical-align: -3px; }
+.goodc .ih { justify-content: center; }
+
+/* ===== صفحة الاشتراك والباقات (v8) ===== */
+.subcur .subhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.subcur .subhead h2 { margin: 0 0 4px; }
+.subleft { text-align: end; flex: none; }
+.subleft small { display: block; color: var(--muted); font-size: .75rem; }
+.subleft b { display: block; font-size: 1.35rem; line-height: 1.3; }
+.smallnote { font-size: .82rem; margin: 8px 0 0; }
+.plans { display: grid; gap: 12px; }
+.plan-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.plan-h h3 { margin: 0; font-size: 1.05rem; color: var(--ink); }
+.plan.current { border-color: #BFD3E6; background: #FBFDFF; }
+.plan-price { margin: 0 0 4px; font-weight: 700; color: var(--ink); }
+.plan-price small { font-weight: 500; color: var(--muted); }
+.plan-price .sep { color: var(--muted); margin: 0 6px; }
+.plan-specs, .plan-feats { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.plan-specs li { font-size: .9rem; }
+.plan-feats li { font-size: .88rem; color: var(--muted); padding-inline-start: 16px; position: relative; }
+.plan-feats li::before {
+  content: ""; position: absolute; inset-inline-start: 0; top: .68em;
+  width: 6px; height: 6px; border-radius: 50%; background: var(--teal);
+}

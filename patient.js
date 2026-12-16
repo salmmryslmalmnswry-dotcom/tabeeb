@@ -100,6 +100,55 @@ const dateLabel = (ds) => {
 // =====================================================================
 // معالج الحجز: التاريخ ثم النوبة ثم الموعد ثم التأكيد
 // =====================================================================
+// ملف تقويم قياسي (.ics): الحدث يُفتح في تقويم الجوال مباشرة.
+// الوقت محلي بلا منطقة زمنية، فيعرضه التقويم بتوقيت المستخدم نفسه.
+function icsFile({ uid, date, time, minutes, title, location, description }) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const [y, m, d] = String(date).split("-").map(Number);
+  const [hh, mm] = String(time).slice(0, 5).split(":").map(Number);
+  const start = new Date(y, m - 1, d, hh, mm);
+  const end = new Date(start.getTime() + (Number(minutes) || 20) * 60000);
+  const stamp = (dt) =>
+    `${dt.getFullYear()}${pad(dt.getMonth() + 1)}${pad(dt.getDate())}T${pad(dt.getHours())}${pad(dt.getMinutes())}00`;
+  const line = (k, v) => `${k}:${String(v).replace(/[\\;,]/g, (c) => "\\" + c).replace(/\r?\n/g, "\\n")}`;
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//TABEEB//Appointment//AR",
+    "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT",
+    `UID:${uid}@tabeeb`,
+    `DTSTAMP:${stamp(new Date())}`,
+    `DTSTART:${stamp(start)}`,
+    `DTEND:${stamp(end)}`,
+    line("SUMMARY", title),
+    location ? line("LOCATION", location) : "",
+    description ? line("DESCRIPTION", description) : "",
+    "BEGIN:VALARM",
+    "TRIGGER:-PT60M",
+    "ACTION:DISPLAY",
+    line("DESCRIPTION", "موعدك في طبيب بعد ساعة"),
+    "END:VALARM",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ]
+    .filter(Boolean)
+    .join("\r\n");
+}
+
+// تنزيل الملف عبر رابط مؤقت (لا يُرسل أي شيء إلى أي خادم)
+function downloadIcs(name, text) {
+  const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
 export async function renderBook(ctx, doctorId, oldId) {
   const { sb, app, stale, profile } = ctx;
   const head = `<header class="top"><a class="brand" href="#/">TABEEB | طبيب</a>
@@ -115,7 +164,7 @@ export async function renderBook(ctx, doctorId, oldId) {
   try {
     const { data: ds, error } = await sb
       .from("doctors")
-      .select("id,full_name,consultation_fee,consultation_minutes,specialties(name_ar),hospitals!inner(slug,name_ar,status)")
+      .select("id,full_name,consultation_fee,consultation_minutes,specialties(name_ar),hospitals!inner(slug,name_ar,status,address,phone)")
       .eq("id", doctorId).eq("is_active", true).eq("hospitals.status", "active").limit(1);
     if (error) throw error;
     const av = await sb.rpc("doctor_availability", {
@@ -231,8 +280,27 @@ export async function renderBook(ctx, doctorId, oldId) {
           </dl>
           <div class="qrbox" id="bqr"></div>
           <p class="mut">احتفظ برقم الحجز ورمز QR، وتجده دائماً في حجوزاتي.</p>
+          <button class="btn alt" id="ics" type="button">أضف الموعد إلى تقويمك</button>
           <a class="btn" href="#/app">حجوزاتي</a></section>`;
         drawQr(box.querySelector("#bqr"), data.qr_token);
+        box.querySelector("#ics")?.addEventListener("click", (e) => {
+          const btn = e.currentTarget;
+          const place = [d.hospitals?.name_ar, d.hospitals?.address].filter(Boolean).join(" — ");
+          downloadIcs(
+            `tabeeb-${data.booking_number}.ics`,
+            icsFile({
+              uid: data.booking_number,
+              date: data.date,
+              time: data.time,
+              minutes: d.consultation_minutes,
+              title: `موعد مع د. ${d.full_name}${d.specialties?.name_ar ? " — " + d.specialties.name_ar : ""}`,
+              location: place,
+              description: `رقم الحجز ${data.booking_number}${d.hospitals?.phone ? " · هاتف المنشأة " + d.hospitals.phone : ""}`,
+            })
+          );
+          btn.textContent = "تم تنزيل الملف";
+          setTimeout(() => (btn.textContent = "أضف الموعد إلى تقويمك"), 2500);
+        });
       }
     });
 
@@ -302,7 +370,7 @@ export async function renderPatient(ctx, profile) {
     try {
       const [ap, rv] = await Promise.all([
         sb.from("appointments")
-          .select("id,booking_number,appointment_date,appointment_time,status,doctor_id,hospital_id,doctors(full_name,specialties(name_ar)),hospitals(name_ar,slug)")
+          .select("id,booking_number,appointment_date,appointment_time,status,doctor_id,hospital_id,doctors(full_name,specialties(name_ar)),hospitals(name_ar,slug,address)")
           .eq("patient_id", profile.id) // لا نعتمد على RLS وحدها: موظف المنشأة يرى كل حجوزاتها بحكم صلاحيته
           .order("appointment_date", { ascending: false })
           .order("appointment_time", { ascending: false })
@@ -342,6 +410,7 @@ export async function renderPatient(ctx, profile) {
         <div class="qrbox" data-qrbox="${esc(a.id)}"></div>
         ${a.status === "completed" && !reviewed.has(a.id) ? `<div class="rev" data-rev="${esc(a.id)}" data-hid="${esc(a.hospital_id)}" data-did="${esc(a.doctor_id)}"></div>` : ""}
         ${a.status === "confirmed" ? `<div class="acts">
+          <button class="ghost sm" data-ics="${esc(a.id)}" type="button">أضف للتقويم</button>
           <button class="ghost sm" data-qr="${esc(a.id)}" type="button">عرض رمز QR</button>
           <a class="ghost sm" href="#/book/${esc(a.doctor_id)}/${esc(a.id)}">إعادة جدولة</a>
           <button class="ghost sm danger" data-cancel="${esc(a.id)}" type="button">إلغاء الحجز</button></div>` : ""}
@@ -353,7 +422,30 @@ export async function renderPatient(ctx, profile) {
       <h2 class="sec">القادمة</h2>
       ${upcoming.length ? upcoming.map(card).join("") : `<div class="card empty"><p>لا توجد حجوزات قادمة.</p><a class="switch" href="#/">ابحث عن طبيب واحجز</a></div>`}
       ${past.length ? `<h2 class="sec">السابقة</h2>${past.map(card).join("")}` : ""}`;
-    if (offline) return; // لا أزرار تفاعلية على بيانات غير محدّثة (إلغاء/حجز يحتاجان اتصالاً حقيقياً)
+    // إضافة الموعد للتقويم تعمل دون إنترنت أيضاً: لا تحتاج الخادم
+    box.querySelectorAll("[data-ics]").forEach((btn) => {
+      const a = data.find((x) => String(x.id) === btn.dataset.ics);
+      if (!a) return;
+      btn.addEventListener("click", () => {
+        const place = [a.hospitals?.name_ar, a.hospitals?.address].filter(Boolean).join(" — ");
+        downloadIcs(
+          `tabeeb-${a.booking_number}.ics`,
+          icsFile({
+            uid: a.booking_number,
+            date: a.appointment_date,
+            time: a.appointment_time,
+            minutes: 20,
+            title: `موعد مع د. ${a.doctors?.full_name || ""}${a.doctors?.specialties?.name_ar ? " — " + a.doctors.specialties.name_ar : ""}`,
+            location: place,
+            description: `رقم الحجز ${a.booking_number}`,
+          })
+        );
+        btn.textContent = "تم تنزيل الملف";
+        setTimeout(() => (btn.textContent = "أضف للتقويم"), 2500);
+      });
+    });
+
+    if (offline) return; // بقية الأزرار تحتاج اتصالاً حقيقياً (إلغاء/حجز)
 
     box.querySelectorAll("[data-rev]").forEach((el) => {
       el.innerHTML = `<button class="ghost sm" type="button">أضف تقييماً</button>`;

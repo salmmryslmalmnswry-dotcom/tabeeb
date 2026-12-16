@@ -27,6 +27,7 @@ const TABS = [
   ["ads", "الإعلانات"],
   ["reception", "الاستقبال"],
   ["staff", "الموظفون"],
+  ["notes", "الإشعارات"],
   ["settings", "الإعدادات"],
   ["sub", "الاشتراك"],
 ];
@@ -117,6 +118,13 @@ export async function renderHospitalAdmin(ctx, profile) {
   let tab = "home";
   let doctorId = null;
   let seq = 0;
+  let notesUnread = 0;
+
+  // عدّاد الإشعارات غير المقروءة يظهر في اسم التبويب نفسه، من دون فتحه
+  try {
+    const { count: nu } = await sb.from("notifications").select("id", { count: "exact", head: true }).eq("is_read", false);
+    notesUnread = nu || 0;
+  } catch {}
 
   const count = async (q) => {
     const r = await q;
@@ -135,7 +143,7 @@ export async function renderHospitalAdmin(ctx, profile) {
       <div><span class="brand">${esc(h.name_ar)}</span><small>مدير المنشأة · ${esc(profile.full_name)}</small></div>
       <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav>
     </header>
-    <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
+    <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}" aria-pressed="${k === tab}">${l}${k === "notes" && notesUnread ? ` (${notesUnread})` : ""}</button>`).join("")}</div>
     ${banner}
     <main class="wrap" id="tabc"></main>`;
     app.querySelector("#out").addEventListener("click", logout);
@@ -154,7 +162,7 @@ export async function renderHospitalAdmin(ctx, profile) {
     const box = app.querySelector("#tabc");
     box.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
     try {
-      await { home, doctors, shifts, appts, ads, reception, staff, settings, sub }[tab](box, ok);
+      await { home, doctors, shifts, appts, ads, reception, staff, notes, settings, sub }[tab](box, ok);
     } catch (e) {
       if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
     }
@@ -556,6 +564,31 @@ export async function renderHospitalAdmin(ctx, profile) {
     mountReception({ sb }, box, h);
   }
 
+  // ------------------------------------------------------------------ الإشعارات
+  async function notes(box, ok) {
+    const { data, error } = await sb
+      .from("notifications").select("id,title,body,is_read,created_at")
+      .order("created_at", { ascending: false }).limit(40);
+    if (error) throw error;
+    if (!ok()) return;
+    const unread = data.filter((n) => !n.is_read).length;
+    box.innerHTML = `
+      ${unread ? `<button class="ghost wide" id="readall" type="button">تعليم الكل كمقروء (${unread})</button>` : ""}
+      ${data.length
+        ? data.map((n) => `<div class="card ${n.is_read ? "" : "unread"}">
+            <strong>${esc(n.title)}</strong>
+            ${n.body ? `<p class="info">${esc(n.body)}</p>` : ""}
+            <small class="mut">${esc(new Date(n.created_at).toLocaleString("ar"))}</small></div>`).join("")
+        : `<div class="card empty"><p>لا توجد إشعارات بعد.</p>
+            <small class="mut">تصلك هنا تنبيهات اعتماد الإعلانات وحالة الاشتراك وتحديثات المنشأة.</small></div>`}`;
+    box.querySelector("#readall")?.addEventListener("click", async () => {
+      const { error: er } = await sb.from("notifications").update({ is_read: true }).eq("is_read", false);
+      if (er) return toast("تعذر التحديث", false);
+      notesUnread = 0;
+      draw();
+    });
+  }
+
   // ------------------------------------------------------------------ الموظفون
   async function staff(box, ok) {
     const { data, error } = await sb
@@ -618,7 +651,7 @@ export async function renderHospitalAdmin(ctx, profile) {
         <strong>موقع المنشأة على الخريطة</strong>
         <div class="map" id="pickmap"><p class="mut mapmsg">جارٍ تحميل الخريطة…</p></div>
         <small class="mut">اضغط على الخريطة أو اسحب العلامة لتحديد الموقع بدقة.</small>
-        <div class="acts"><button type="button" class="ghost sm" id="useloc">📍 استخدم موقعي الحالي</button></div>
+        <div class="acts"><button type="button" class="ghost sm" id="useloc"><svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>استخدم موقعي الحالي</button></div>
         <label>أو الصق رابط الموقع من خرائط Google
           <input id="gmlink" dir="ltr" inputmode="url" placeholder="https://www.google.com/maps/…"></label>
         <p class="msg" id="mapmsg" role="alert"></p>
@@ -728,31 +761,80 @@ export async function renderHospitalAdmin(ctx, profile) {
   }
 
   // ------------------------------------------------------------------ الاشتراك
+  // صفحة واحدة تجمع: حالتك الحالية + تفاصيل كل باقة معروضة، حتى يعرف المدير
+  // ما يملكه وما يمكنه الترقية إليه دون سؤال أحد.
   async function sub(box, ok) {
-    const { data, error } = await sb
-      .from("subscriptions")
-      .select("status,billing_period,starts_at,ends_at,subscription_plans(name_ar,max_doctors,max_branches,max_staff)")
-      .eq("hospital_id", h.id).order("ends_at", { ascending: false }).limit(1);
-    if (error) throw error;
-    const nDocs = await count(
-      sb.from("doctors").select("id", { count: "exact", head: true }).eq("hospital_id", h.id).eq("is_active", true)
-    );
+    const [cur, plans, nDocs, nBranches, nStaff] = await Promise.all([
+      sb.from("subscriptions")
+        .select("status,billing_period,starts_at,ends_at,subscription_plans(id,name_ar,max_doctors,max_branches,max_staff,price_monthly,price_yearly,features,trial_days)")
+        .eq("hospital_id", h.id).order("ends_at", { ascending: false }).limit(1),
+      sb.from("subscription_plans")
+        .select("id,name_ar,price_monthly,price_yearly,max_doctors,max_branches,max_staff,features,trial_days,is_active")
+        .eq("is_active", true).order("price_monthly"),
+      count(sb.from("doctors").select("id", { count: "exact", head: true }).eq("hospital_id", h.id).eq("is_active", true)),
+      count(sb.from("hospital_branches").select("id", { count: "exact", head: true }).eq("hospital_id", h.id).eq("is_active", true)),
+      count(sb.from("hospital_staff").select("id", { count: "exact", head: true }).eq("hospital_id", h.id).eq("is_active", true)),
+    ]);
+    if (cur.error) throw cur.error;
+    if (plans.error) throw plans.error;
     if (!ok()) return;
-    const s = data[0];
-    if (!s) {
-      box.innerHTML = `<div class="card empty"><p>لا يوجد اشتراك مسجّل لمنشأتك. تواصل مع مالك المنصة.</p></div>`;
-      return;
-    }
-    const p = s.subscription_plans || {};
+
+    const s0 = cur.data[0];
+    const current = s0?.subscription_plans || null;
     const lim = (v) => (v == null ? "غير محدود" : v);
-    const days = Math.ceil((new Date(s.ends_at) - new Date()) / 86400000);
-    box.innerHTML = `<div class="card">
-      <h2>${esc(p.name_ar || "الباقة")} <span class="pill">${esc(SUBSTATUS[s.status] || s.status)}</span></h2>
-      <p class="info">ينتهي في: ${esc(new Date(s.ends_at).toLocaleDateString("ar"))} ${days > 0 ? `(بعد ${days} يوماً)` : "(منتهٍ)"}</p>
-      <p class="info">الأطباء: ${nDocs} من ${lim(p.max_doctors)}</p>
-      <p class="info">الفروع المسموحة: ${lim(p.max_branches)}</p>
-      <p class="info">الموظفون المسموحون: ${lim(p.max_staff)}</p>
-      <p class="mut">لتجديد الاشتراك أو الترقية تواصل مع مالك المنصة.</p></div>`;
+    const use = (n, max) => `${n} من ${lim(max)}`;
+    const money = (v) => `<bdi dir="ltr">$${Number(v || 0).toLocaleString()}</bdi>`;
+    const days = s0 ? Math.ceil((new Date(s0.ends_at) - new Date()) / 86400000) : null;
+    const FEATURES = [
+      ["qr_checkin", "تسجيل الحضور برمز QR"],
+      ["queue", "إدارة الطابور وشاشة الانتظار"],
+    ];
+
+    const statusCard = s0
+      ? `<section class="card subcur">
+          <div class="subhead">
+            <div><h2>${esc(current?.name_ar || "باقتك")}</h2>
+              <span class="badge ${days > 0 ? "ok" : "warn"}">${esc(SUBSTATUS[s0.status] || s0.status)}</span></div>
+            <div class="subleft"><small>${days > 0 ? "تنتهي بعد" : "انتهت قبل"}</small>
+              <b>${Math.abs(days)} ${days > 0 ? "يوماً" : ""}</b>
+              <small>${esc(new Date(s0.ends_at).toLocaleDateString("ar"))}</small></div>
+          </div>
+          <dl class="facts">
+            <div><dt>الأطباء</dt><dd>${use(nDocs, current?.max_doctors)}</dd></div>
+            <div><dt>الفروع</dt><dd>${use(nBranches, current?.max_branches)}</dd></div>
+            <div><dt>الموظفون</dt><dd>${use(nStaff, current?.max_staff)}</dd></div>
+            <div><dt>الدفع</dt><dd>${s0.billing_period === "yearly" ? "سنوي" : "شهري"}</dd></div>
+          </dl>
+          ${s0.starts_at ? `<p class="mut smallnote">بدأ الاشتراك في ${esc(new Date(s0.starts_at).toLocaleDateString("ar"))}</p>` : ""}
+          <p class="mut">لتجديد الاشتراك أو الترقية تواصل مع مالك المنصة.</p>
+        </section>`
+      : `<section class="card empty"><p>لا يوجد اشتراك مسجّل لمنشأتك.</p>
+          <small class="mut">تواصل مع مالك المنصة لتفعيل باقة، أو راجع الباقات أدناه.</small></section>`;
+
+    const planCard = (p) => {
+      const isCurrent = current && Number(p.id) === Number(current.id);
+      const feats = FEATURES.filter(([k]) => p.features?.[k]).map(([, l]) => l);
+      return `<article class="card plan${isCurrent ? " current" : ""}">
+        <div class="plan-h">
+          <h3>${esc(p.name_ar)}</h3>
+          ${isCurrent ? `<span class="badge ok">باقتك الحالية</span>` : ""}
+        </div>
+        <p class="plan-price">${money(p.price_monthly)} <small>شهرياً</small>
+          <span class="sep">·</span> ${money(p.price_yearly)} <small>سنوياً</small></p>
+        <ul class="plan-specs">
+          <li>الأطباء: ${lim(p.max_doctors)}</li>
+          <li>الفروع: ${lim(p.max_branches)}</li>
+          <li>الموظفون: ${lim(p.max_staff)}</li>
+          ${p.trial_days ? `<li>تجربة مجانية ${p.trial_days} يوماً</li>` : ""}
+        </ul>
+        ${feats.length ? `<ul class="plan-feats">${feats.map((f) => `<li>${f}</li>`).join("")}</ul>` : ""}
+      </article>`;
+    };
+
+    box.innerHTML = `${statusCard}
+      <h2 class="sec">الباقات المتاحة</h2>
+      ${plans.data.length ? `<div class="plans">${plans.data.map(planCard).join("")}</div>`
+        : `<div class="card empty"><p>لا توجد باقات معروضة حالياً.</p></div>`}`;
   }
 
   draw();
