@@ -322,3 +322,7 @@ button .ico { flex: none; }
 /* ===== مؤشر حالة الطابور للمريض والزائر ===== */
 .qdoc { margin: 4px 0 0; font-size: .9rem; color: var(--muted); }
 .livenow { margin: 10px 0 0; }
+
+/* ===== حالة الطابور على بطاقة الطبيب ===== */
+.qnow { display: block; margin-top: 2px; font-size: .78rem; color: var(--muted); }
+.qnow.busy { color: var(--brand); font-weight: 600; }

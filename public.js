@@ -148,14 +148,17 @@ function wireShare(ctx, title) {
   });
 }
 
-function doctorCard(d, status) {
+function doctorCard(d, status, q) {
   const h = d.hospitals || {};
   const sp = d.specialties || {};
+  const qHtml = q && (q.busy || Number(q.waiting) > 0 || status === "on_duty_now")
+    ? `<small class="qnow ${q.busy ? "busy" : ""}">${q.busy ? "معه مريض الآن" : "متفرغ الآن"}${Number(q.waiting) > 0 ? ` · منتظرون: ${esc(q.waiting)}` : ""}</small>`
+    : "";
   return `<a class="dcard" href="#/doctors/${esc(d.id)}">
     ${avatar(d.photo_url, d.full_name)}
     <div class="grow"><strong>${esc(d.full_name)}</strong>
       <small>${esc(sp.name_ar || "")}${h.name_ar ? " · " + esc(h.name_ar) : ""}</small>
-      ${badge(status)}</div>${fee(d.consultation_fee)}</a>`;
+      ${badge(status)}${qHtml}</div>${fee(d.consultation_fee)}</a>`;
 }
 
 function hospitalCard(h) {
@@ -196,6 +199,15 @@ async function statusMap(sb, ids) {
 async function queueInfo(sb, doctorId) {
   const { data, error } = await sb.rpc("doctor_queue_info", { p_doctor_id: doctorId });
   return error ? null : data;
+}
+
+// حالة طابور مجموعة أطباء بطلب واحد (لبطاقات القوائم)
+async function queueMap(sb, ids) {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  if (!uniq.length) return {};
+  const { data, error } = await sb.rpc("doctors_queue_info", { p_doctor_ids: uniq });
+  if (error) return {};
+  return Object.fromEntries((data || []).map((r) => [r.doctor_id, r]));
 }
 
 const queueLine = (t) =>
@@ -270,6 +282,7 @@ export async function renderHome(ctx) {
     ]);
     const duty = grouped.on_duty_now || [];
     const avail = grouped.available || [];
+    const qmap = await queueMap(sb, [...duty, ...avail].map((x) => x.d.id));
     if (stale()) return;
 
     const cityOpts = cities.map((c) => `<option value="${c.id}">${esc(c.name_ar)}</option>`).join("");
@@ -278,8 +291,8 @@ export async function renderHome(ctx) {
 
     const body =
       section("المستشفيات والعيادات المميزة", featured.length ? list(featured.map(hospitalCard)) : "") +
-      section("الأطباء المناوبون الآن", duty.length ? list(duty.map((x) => doctorCard(x.d, x.status))) : "") +
-      section("متاحون للحجز", avail.length ? list(avail.map((x) => doctorCard(x.d, x.status))) : "") +
+      section("الأطباء المناوبون الآن", duty.length ? list(duty.map((x) => doctorCard(x.d, x.status, qmap[x.d.id]))) : "") +
+      section("متاحون للحجز", avail.length ? list(avail.map((x) => doctorCard(x.d, x.status, qmap[x.d.id]))) : "") +
       section("الإعلانات والعروض الطبية", ads.length ? `<div class="ads">${ads.map(adCard).join("")}</div>` : "");
 
     shell(
@@ -496,11 +509,12 @@ async function doctorResults(sb, offset = 0) {
   const docs = rows.slice(0, PAGE);
   if (!docs.length) return { count: 0, html: "", more: false, next: offset };
   const st = await statusMap(sb, docs.map((d) => d.id));
+  const qmap = await queueMap(sb, docs.map((d) => d.id));
   // الترتيب حسب الحالة داخل كل دفعة فقط (المتاح أولاً)
   docs.sort(
     (a, b) => STATUS_ORDER.indexOf(st[a.id] || "unavailable") - STATUS_ORDER.indexOf(st[b.id] || "unavailable")
   );
-  return { count: docs.length, html: docs.map((d) => doctorCard(d, st[d.id] || "unavailable")).join(""), more, next: offset + PAGE };
+  return { count: docs.length, html: docs.map((d) => doctorCard(d, st[d.id] || "unavailable", qmap[d.id])).join(""), more, next: offset + PAGE };
 }
 
 async function hospitalResults(sb, offset = 0) {
@@ -570,6 +584,7 @@ export async function renderHospital(ctx, slug) {
       ),
     ]);
     const st = await statusMap(sb, docs.map((d) => d.id));
+    const qmap = await queueMap(sb, docs.map((d) => d.id));
     if (stale()) return;
 
     const place = [h.cities?.name_ar, h.areas?.name_ar, h.address].filter(Boolean).join("، ");
@@ -592,7 +607,7 @@ export async function renderHospital(ctx, slug) {
       .map(
         ([k, arr]) =>
           `<h3 class="sub">${esc(k)}</h3><div class="list">${arr
-            .map((d) => doctorCard({ ...d, hospitals: null }, st[d.id] || "unavailable"))
+            .map((d) => doctorCard({ ...d, hospitals: null }, st[d.id] || "unavailable", qmap[d.id]))
             .join("")}</div>`
       )
       .join("");
