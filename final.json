@@ -1,0 +1,1243 @@
+{
+  "version": 1,
+  "status": "complete",
+  "coverage": {
+    "units_reviewed": 4,
+    "units_total": 4
+  },
+  "commit": "0b602ae19b54efd08c40038e59cb8ce74819683d",
+  "model": "deepseek-v4.1-flash-free",
+  "skill_version": "095116d14429",
+  "steps": {
+    "unit": {
+      "total": 4,
+      "reviewed": 4,
+      "carried": 0,
+      "failed": 0
+    },
+    "second_check": true,
+    "passes": [
+      "round1",
+      "lifecycle",
+      "variants"
+    ],
+    "dependency_check": false,
+    "not_run": [
+      "cross-unit pass, round 2",
+      "entry-point pass",
+      "history lens",
+      "dependency reachability",
+      "dependency parsers",
+      "dependency check"
+    ],
+    "nothing_to_do": []
+  },
+  "lenses": {
+    "companions": {
+      "units": 4,
+      "of": 4
+    },
+    "history": null,
+    "invariants": 0
+  },
+  "scope": {
+    "paths": [],
+    "out_of_scope": 0
+  },
+  "location_check": {
+    "ok": 20,
+    "soft": 0,
+    "dependency": 0,
+    "bad": 0
+  },
+  "findings": [
+    {
+      "id": "F-8404a928d0",
+      "step": "unit review",
+      "severity": "high",
+      "confidence": "medium",
+      "title": "Unverified phone and reserved synthetic-email identifiers allow account squatting",
+      "file": "app.js",
+      "line": 64,
+      "category": "account-squatting",
+      "attacker": "An unauthenticated remote user who registers with a chosen email address or phone number.",
+      "path": "Attacker signs up with an email under the reserved synthetic domain (e.g. 967...@phone.tabeeb.app): app.js:64 accepts any address containing @, app.js:280 passes it to identifierToEmail, and app.js:288 calls sb.auth.signUp, which returns an authenticated session when email confirmation is disabled; alternatively app.js:282 lets an email registrant store an arbitrary victims phone in profiles.phone without verification. When a hospital admin later calls add_staff with that phone or email at hospital.js:626, the server resolves the claimed identifier to the attackers profile and grants staff access.",
+      "missing_control": "Registration does not reject the reserved @phone.tabeeb.app namespace and no control verifies ownership (email confirmation or OTP) of the email/phone identifier before it is stored in the profile and used for account lookup.",
+      "impact": "The attacker claims another persons phone or email identity, blocks that victims registration and phone password recovery (recovery is explicitly blocked for @phone.tabeeb.app at app.js:115), and if add_staff resolves the claimed identifier the attacker receives hospital staff access and that hospitals patient and appointment data.",
+      "fix": "Reject @phone.tabeeb.app addresses in email registration and verify phone/email ownership with OTP or confirmed email before storing or using either identifier; make add_staff require a verified invitation bound to the authenticated account instead of a bare phone/email string.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "high",
+        "reason": "Registration accepts any email including the reserved @phone.tabeeb.app domain (app.js:64,280) and any patient can write an arbitrary profiles.phone (patient.js:598); the step that turns this into staff access, add_staff, is outside the repository, so the finding is conditional on that RPC resolving the identifier.",
+        "evidence": "app.js:64, app.js:280, patient.js:598",
+        "input_controller": "An unauthenticated remote visitor using the public signup form; the system accepts whatever phone or email they type and never proves ownership.",
+        "before": "Any visitor can create an account with an arbitrary email or phone and can rewrite their own profiles.phone and full_name (app.js:384, patient.js:598); they can also read the public hospital directory.",
+        "gain": "They can pre-claim another person's phone or email so the real owner cannot register or recover the phone account, and, if add_staff resolves the claimed identifier, be added as hospital staff under the victim's identity.",
+        "preconditions": "A hospital administrator later adds that phone or email as staff; for a usable synthetic phone account Supabase email confirmation is disabled.",
+        "blast_radius": "other-tenants"
+      },
+      "tracked": null,
+      "holds_if": "The Supabase project has email confirmation disabled (needed for the synthetic phone accounts) and add_staff resolves phone or email identifiers to the user-writable profiles.phone field or synthetic email of the matching account.",
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-4a6bf14fa4",
+      "step": "lifecycle pass",
+      "severity": "high",
+      "confidence": "medium",
+      "title": "Reschedule does not bind the old appointment id to the current patient",
+      "file": "patient.js",
+      "line": 263,
+      "category": "cross-principal-state-change",
+      "attacker": "patient A; input: another patient's appointment id in the route (#/book/<doctorId>/<oldId>)",
+      "path": "app.js:492 (route passes hash.split('/')[2] as oldId) -> patient.js:194 (oldId banner) -> patient.js:262-264 (reschedule_appointment with p_appointment_id: oldId)",
+      "missing_control": "Verify that oldId belongs to the current patient's appointments before calling reschedule_appointment; otherwise A can pass B's appointment id and cancel/reassign B's appointment.",
+      "impact": "A can cause another patient's appointment to be rescheduled (moved/cancelled) if the RPC does not check ownership of p_appointment_id.",
+      "fix": "Look up the appointment and check patient_id === profile.id before calling the RPC.",
+      "check": {
+        "verdict": "unclear",
+        "severity": "high",
+        "reason": "patient.js:262-263 passes oldId straight to reschedule_appointment; the ownership check that decides this finding is in the RPC, which is not in this repository.",
+        "evidence": "patient.js:263",
+        "input_controller": "Patient A, an authenticated patient, controls the old appointment id in the route and the RPC parameters.",
+        "before": "A can already book or cancel their own appointments and can call reschedule_appointment directly with any id, so a client-side check alone would not bind them.",
+        "gain": "If the RPC has no ownership check, A can reschedule or cancel another patient's appointment.",
+        "preconditions": "The reschedule_appointment RPC does not verify that p_appointment_id belongs to auth.uid().",
+        "blast_radius": "other-users"
+      },
+      "tracked": null,
+      "holds_if": null,
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-72637fbcf6",
+      "step": "lifecycle pass",
+      "severity": "high",
+      "confidence": "medium",
+      "title": "Rollback reintroduces the unrestricted profiles_update_own policy",
+      "file": "policies-backup.sql",
+      "line": 5,
+      "category": "no-column-restriction",
+      "attacker": "any authenticated user (low privilege)",
+      "path": "input: an authenticated user sends a profiles UPDATE (public client, config.js:4) that sets role and/or is_active on their own profile row; input2: executing the rollback script policies-backup.sql:5. Steps: policies-backup.sql:5 creates policy profiles_update_own for UPDATE to authenticated with using ((id = auth.uid())) and no column restriction; operation: the update changes any column of the caller's own profile row, e.g. role = 'super_admin' or is_active flipped.",
+      "missing_control": "the policy must restrict the update to full_name and phone (column restriction), or the guard_profile_protected_cols trigger (security-fixes.sql:53) must be installed to block role/is_active changes for non-super_admin.",
+      "impact": "a low-privilege user escalates their own account to super_admin (gaining owner-panel capabilities such as reviewing subscription requests and ads moderation) and can re-activate a disabled account, bypassing the documented rule that users cannot change role/is_active (README.md:78).",
+      "fix": "remove the restored profiles_update_own policy from policies-backup.sql and keep only the column-restricted policy from security-fixes.sql; add a column restriction to the policy so only full_name and phone can be updated.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "high",
+        "reason": "policies-backup.sql:5 recreates profiles_update_own with no column restriction; the only protection would be the guard trigger, which the rollback file does not restore. The finding is conditional on that trigger being absent.",
+        "evidence": "policies-backup.sql:5",
+        "input_controller": "An authenticated low-privilege user controls the profile UPDATE; the operator controls whether the rollback SQL is executed.",
+        "before": "With the fixed policies the user can update only permitted fields of their own profile; the operator can already change policies or grant super_admin directly.",
+        "gain": "If the rollback runs and profiles_guard is absent, the user can set role/is_active on their own row and become super_admin.",
+        "preconditions": "The operator runs policies-backup.sql and the profiles_guard trigger from security-fixes.sql is not installed.",
+        "blast_radius": "other-tenants"
+      },
+      "tracked": null,
+      "holds_if": "the profiles_guard trigger from security-fixes.sql is not installed in the Supabase project",
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-b0e8ef46b7",
+      "step": "lifecycle pass",
+      "severity": "medium",
+      "confidence": "medium",
+      "title": "Push subscription is not revoked on sign-out outside the patient panel, so the next account on the browser receives the previous user's notifications",
+      "file": "app.js",
+      "line": 410,
+      "category": "stale-authorization-derived-copy",
+      "attacker": "the next user of a shared browser, who controls only which account they sign in with",
+      "path": "user A enables push -> push.js:45 stores endpoint bound to A's user_id -> A's session ends through app.js:410 (inactive account), app.js:489 (booking page) or token expiry; app.js:504-510 only re-routes on SIGNED_OUT -> the browser PushSubscription and A's push_subscriptions row survive (only patient.js:323, whose failure is swallowed at :323, deletes them) -> user B signs in on the same browser -> pushState at push.js:22 reports 'on' from the browser subscription alone -> send-push for A delivers to A's stored endpoint and sw.js:69 displays it on B's device",
+      "missing_control": "a single revocation of the browser's push subscription and its push_subscriptions row on every SIGNED_OUT/session end, scoped by user_id, with failures surfaced instead of swallowed",
+      "impact": "B sees A's notification titles and bodies (doctor, ticket number, appointment events) and B's own notifications are not delivered, because the device remains bound to A",
+      "fix": "Handle push cleanup in the shared onAuthStateChange SIGNED_OUT path (app.js:504-510) or before every signOut: delete push_subscriptions where endpoint = current subscription endpoint and user_id = session user, then unsubscribe; do not swallow the error.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "medium",
+        "reason": "Only the patient-panel logout calls disablePush (patient.js:323, failures swallowed); other sign-outs (app.js:410, 489) and token expiry leave the browser subscription and A's row, and pushState reports 'on' from the subscription alone (push.js:22-27).",
+        "evidence": "push.js:22",
+        "input_controller": "The next user of a shared browser; they control only which account they sign in with.",
+        "before": "On a shared browser the push subscription and the push_subscriptions row persist, but the next user has no access to the previous user's Supabase data.",
+        "gain": "The previous user's push notifications (doctor, ticket number, appointment events) are delivered to and shown on the device the next user uses, while the next user's own notifications are not delivered there.",
+        "preconditions": "A shared browser, user A enabled push in the patient panel, A's session ended without the patient-panel logout (inactive account, booking-page sign-out, token expiry, or a swallowed disablePush failure), and B signs in.",
+        "blast_radius": "other-users"
+      },
+      "tracked": null,
+      "holds_if": "the send-push Edge Function delivers to every push_subscriptions row of the notification's user_id without checking which account currently uses the device.",
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-6ce5d9fe23",
+      "step": "variant search",
+      "severity": "medium",
+      "confidence": "medium",
+      "title": "Facility registration accepts the reserved phone-derived email namespace that password recovery rejects",
+      "file": "app.js",
+      "line": 275,
+      "category": "account-squatting",
+      "attacker": "An unauthenticated remote user who submits a facility registration with a chosen email address, including 967...@phone.tabeeb.app.",
+      "path": "Facility signup input -> app.js:275 isEmail accepts any syntactically valid address, including the reserved @phone.tabeeb.app namespace -> app.js:277 lowercases it and app.js:278 attaches an arbitrary contact phone -> app.js:288 sb.auth.signUp creates the account without ownership verification -> profiles.phone/email become attacker-controlled (patient.js:598, app.js:384) -> hospital admin submits that identifier at hospital.js:626 -> outside the repository, add_staff resolves it and grants staff access.",
+      "missing_control": "Facility registration does not reject @phone.tabeeb.app and does not verify ownership of the email or phone before the identifier is stored and later used for account lookup. The only reserved-namespace check is in the password-recovery path at app.js:115.",
+      "impact": "The attacker can pre-claim a victim's phone-derived identity, block the victim's registration and phone password recovery, and, if add_staff resolves the claimed identifier, obtain hospital staff access and that hospital's patient and appointment data.",
+      "fix": "Apply the reserved-namespace rejection at registration as well as recovery, and require verified email or OTP ownership before storing or resolving phone/email identifiers; make add_staff issue and require a verified invitation bound to the authenticated account.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "medium",
+        "reason": "The facility form only runs isEmail (app.js:275), so @phone.tabeeb.app is accepted even though the recovery path treats that namespace as reserved (app.js:115), and signUp then stores the attacker-chosen email and phone; the staff-access outcome depends on add_staff, which is not in this repository, so the finding is conditional and rated one level below high.",
+        "evidence": "app.js:275",
+        "input_controller": "An unauthenticated remote user: anyone can submit the facility registration form, and the code verifies neither ownership of the email nor ownership of the contact phone.",
+        "before": "Anyone can register an ordinary account with an email they control, and any signed-in user can set an arbitrary phone number on their own profile (app.js:384) or at sign-up (app.js:291); phone-based password recovery is refused to everyone (app.js:115), so a phone identity is only as strong as the number written into the profile.",
+        "gain": "The attacker can pre-claim the exact synthetic email derived from a victim's phone, so the victim cannot register that phone number and the attacker's password becomes the login for that phone identifier; if add_staff resolves identifiers the same way, a hospital admin typing that phone grants the attacker staff access.",
+        "preconditions": "The attacker knows the victim's phone number; email confirmation is disabled or the attacker otherwise obtains a session; a hospital admin enters that identifier into add_staff.",
+        "blast_radius": "other-users"
+      },
+      "tracked": null,
+      "holds_if": "The attacker obtains an authenticated session (for example, email confirmation is disabled) and add_staff resolves the identifier against the user-writable profile phone or synthetic email.",
+      "also": [],
+      "reported_severity": "high",
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-8f307e061c",
+      "step": "lifecycle pass",
+      "severity": "medium",
+      "confidence": "medium",
+      "title": "Offline check-in queue keeps patient bearer tokens past sign-out with no expiry and replays them under whatever session loads next",
+      "file": "idb.js",
+      "line": 81,
+      "category": "stale-credential-retention-and-cross-session-replay",
+      "attacker": "A later user of the same browser profile on a shared reception device, or any script running on the app origin, after a staff member signed out",
+      "path": "staff scans a patient QR -> reception.js:247 accepts TABEEB:<48 hex> -> idb.js:59-60 stores {client_op_id, token|booking_number, queued_at} in the persistent queue store -> reception sign-out only calls sb.auth.signOut() (app.js:433-437) -> next user logs in and loads the app -> app.js:545 calls flushQueue(sb) -> idb.js:84 iterates every item with no owner or age check -> idb.js:85-90 sends check_in with the stored token under the new session -> idb.js:92 deletes only on success, idb.js:97 keeps failures forever",
+      "missing_control": "No purge or partitioning of the queue at sign-out, no expiry check on queued_at, and no verification that the replaying session is the one that created the item",
+      "impact": "Patient check-in tokens (bearer credentials) persist in plaintext and remain readable after logout; queued check-ins execute automatically under the next principal, and failed items are retried indefinitely, so a patient's attendance can be recorded or disturbed by a different staff account.",
+      "fix": "Key queue items by the creating user id and hospital, clear or quarantine them on sign-out, reject items older than a short TTL in flushQueue, and only replay when the current session matches the item's owner.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "medium",
+        "reason": "The queue is persistent and stores the token in plaintext with no owner or expiry (idb.js:59-60, 84-90), sign-out only calls auth.signOut (app.js:433-437), and app.js:545 flushes it on the next load.",
+        "evidence": "idb.js:84",
+        "input_controller": "The next user of the shared browser profile, or any script on the origin; the queued items were written by a previous staff session.",
+        "before": "A script on the origin can already act as the currently logged-in session, but the queued patient tokens are not part of that session.",
+        "gain": "The stored patient check-in tokens stay readable after sign-out, and the next session's app load replays them automatically under the new principal.",
+        "preconditions": "A queued check-in exists on the device, the staff member signed out without the queue being purged, and a later session or connectivity event triggers flushQueue.",
+        "blast_radius": "other-users"
+      },
+      "tracked": null,
+      "holds_if": null,
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "F-4540ead3fd",
+      "step": "unit review",
+      "severity": "medium",
+      "confidence": "medium",
+      "title": "Application can be embedded in cross-origin frames (clickjacking)",
+      "file": "index.html",
+      "line": 8,
+      "category": "clickjacking",
+      "attacker": "A remote website that embeds the TABEEB app in an iframe and overlays decoy content.",
+      "path": "A victim with an active hospital admin or owner session visits the attacker page; the attacker page loads index.html in an iframe, app.js renders the authenticated panel, and overlaid decoy clicks reach state-changing controls in hospital.js or owner.js because no frame restriction is sent.",
+      "missing_control": "No CSP frame-ancestors directive or X-Frame-Options response header is delivered by the page or repository configuration.",
+      "impact": "UI redress can induce an authenticated administrator to perform state-changing actions in their session; confirmation dialogs and required form input raise the interaction needed but do not cover every action.",
+      "fix": "Serve index.html with Content-Security-Policy: frame-ancestors 'none' (and X-Frame-Options: DENY) from the host in addition to the existing meta CSP.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "medium",
+        "reason": "index.html:8 has no frame-ancestors directive and the repository ships no header configuration; a meta CSP cannot enforce frame-ancestors, so framing is blocked only if the host adds a header.",
+        "evidence": "index.html:8",
+        "input_controller": "A remote website that frames the app; the browser enforces only the response headers the host sends.",
+        "before": "A remote site can link to the app and trick a user into clicking, but without framing it cannot overlay the authenticated UI.",
+        "gain": "It can frame the authenticated app and overlay decoy content so clicks land on state-changing controls in the victim's session.",
+        "preconditions": "The victim has an active session, visits the attacker page, and interacts; the host sends no frame-ancestors or X-Frame-Options header.",
+        "blast_radius": "other-tenants"
+      },
+      "tracked": null,
+      "holds_if": "The server hosting index.html does not send a CSP frame-ancestors or X-Frame-Options response header.",
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-9c505ba655",
+      "step": "lifecycle pass",
+      "severity": "medium",
+      "confidence": "medium",
+      "title": "Rollback SQL reinstates the pre-fix hospitals_update policy that lets a hospital admin update protected lifecycle columns",
+      "file": "policies-backup.sql",
+      "line": 8,
+      "category": "restore-reintroduces-invalid-state",
+      "attacker": "a hospital admin (is_hospital_admin(id)), non-super-admin, of a hospital",
+      "path": "policies-backup.sql:8 (create policy hospitals_update ... with check ((is_super_admin() OR is_hospital_admin(id)))) -> policies-backup.sql:8 (policy hospitals_update for UPDATE to authenticated) -> UPDATE public.hospitals via that policy by that hospital admin with status, is_featured, or requested_by in the SET list",
+      "missing_control": "The restored policy's with check must not allow is_hospital_admin(id) to update the protected columns status, is_featured, requested_by; only the guard trigger public.guard_hospital_protected_cols (security-fixes.sql:27-48) blocks those columns, and the rollback file does not include that trigger",
+      "impact": "A hospital admin of a hospital can change its status (suspend/reject/reactivate), is_featured, and requested_by, so they can hide the hospital from the status=active public listings (public.js:279, 526, 544, 566) or flip featured placement, within the same tenant.",
+      "fix": "Drop the restored hospitals_update policy from policies-backup.sql (or restrict its with check to the editable columns); keep the security-fixes trigger in place.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "medium",
+        "reason": "policies-backup.sql:8 restores hospitals_update with only is_super_admin()/is_hospital_admin(id) and no column restriction; the guard trigger is the only column-level protection and is not restored by the rollback.",
+        "evidence": "policies-backup.sql:8",
+        "input_controller": "A hospital admin controls the hospital UPDATE contents; the operator controls whether the rollback SQL is executed.",
+        "before": "With the guard installed, a hospital admin cannot change status/is_featured/requested_by; the operator can already alter policies or grant these powers directly.",
+        "gain": "If the rollback runs and hospitals_guard is absent, a hospital admin can change its hospital's status, is_featured, and requested_by.",
+        "preconditions": "The operator runs policies-backup.sql and the hospitals_guard trigger is not installed.",
+        "blast_radius": "own"
+      },
+      "tracked": "F-4b5df2dba9 at policies-backup.sql:11 (rollback SQL restores the vulnerable advertisement RLS policy)",
+      "holds_if": "the hospitals_guard trigger from security-fixes.sql is not installed",
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-d6ff2621c8",
+      "step": "cross-unit pass",
+      "severity": "medium",
+      "confidence": "medium",
+      "title": "Push subscription writes lack ownership checks and rely on external RLS",
+      "file": "push.js",
+      "line": 45,
+      "category": "missing-authorization",
+      "attacker": "Any authenticated user (for example a patient) who can call the Supabase REST API with their own session token.",
+      "path": "Authenticated attacker submits a PostgREST insert into public.push_subscriptions with a victim user_id and the attacker's own Web Push endpoint and keys, or deletes a row by endpoint -> the repository client performs the same unscoped operations at push.js:44-45 and push.js:52 (delete filters only endpoint and insert takes caller-supplied userId from patient.js:548) -> Supabase applies the table's RLS policy, which is not defined anywhere in the repository -> if that policy is missing or permissive, the attacker's row is written or the victim's row is deleted.",
+      "missing_control": "No ownership check binds push_subscriptions rows to auth.uid(): deletes filter only by endpoint, inserts accept a caller-supplied user_id, and no RLS policy for the table is included in the repository.",
+      "impact": "The attacker can register their own push endpoint for a victim's user_id to receive the victim's appointment and queue notifications, or delete a victim's subscription to suppress notifications across tenants.",
+      "fix": "Define Supabase RLS policies on public.push_subscriptions that allow SELECT/INSERT/UPDATE/DELETE only when user_id = auth.uid(), and bind inserts to auth.uid() (or use a security-definer RPC that derives the user from auth.uid()); also scope client deletes by user_id as defense in depth.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "medium",
+        "reason": "push.js:44 deletes only by endpoint and push.js:45 inserts a caller-supplied user_id (from patient.js:548), and no policy for push_subscriptions exists in any SQL file in the repository, so the finding is real but conditional on the external Supabase RLS settings named in holds_if not enforcing ownership; the RLS layer is the deciding check and the severity is one level below the cross-tenant impact it would have.",
+        "evidence": "push.js:44-45; patient.js:548",
+        "input_controller": "An authenticated user calling the Supabase PostgREST API directly with their own session and the public publishable key; the repository trusts the Supabase project's RLS policies on public.push_subscriptions to scope rows.",
+        "before": "Under correctly scoped RLS an authenticated user can only read, insert, and delete push_subscriptions rows tied to their own auth.uid(); the app UI passes the caller's own profile.id (patient.js:548) and the caller's own endpoint.",
+        "gain": "If RLS on push_subscriptions does not enforce user_id = auth.uid(), the caller can insert a row with a victim's user_id and the attacker's own push endpoint to receive the victim's appointment/queue notifications, or delete a victim's row by endpoint; the client code itself applies no ownership filter.",
+        "preconditions": "The Supabase project's RLS on public.push_subscriptions is absent or permits rows whose user_id is not the caller, or permits deleting rows of other users.",
+        "blast_radius": "other-tenants"
+      },
+      "tracked": null,
+      "holds_if": "The Supabase project's RLS policies on public.push_subscriptions do not enforce user_id = auth.uid() for INSERT/DELETE/SELECT or permit changing user_id.",
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "F-64ac7474c1",
+      "step": "unit review",
+      "severity": "low",
+      "confidence": "high",
+      "title": "Unbounded doctor ID array in publicly callable doctors_queue_info RPC",
+      "file": "queue-notifications.sql",
+      "line": 301,
+      "category": "resource-exhaustion",
+      "attacker": "An unauthenticated or authenticated visitor calling Supabase RPC directly with the public anon key.",
+      "path": "Attacker-controlled p_doctor_ids array -> doctors_queue_info() defined at queue-notifications.sql:275 and granted to anon/authenticated at queue-notifications.sql:305 -> unnest(p_doctor_ids) at queue-notifications.sql:301 executes three correlated subqueries over queue_entries per supplied element without any length or element limit.",
+      "missing_control": "A bound on the size of p_doctor_ids (and on the number of returned rows) before the SECURITY DEFINER query runs.",
+      "impact": "An anonymous caller can force a single RPC call to run thousands of subqueries and return one row per supplied UUID, consuming database CPU and memory and enabling resource exhaustion of the shared project.",
+      "fix": "Reject arrays larger than a small fixed maximum (for example 200 identifiers) and/or limit the query result length in doctors_queue_info().",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "low",
+        "reason": "doctors_queue_info is granted to anon (queue-notifications.sql:305) and unnests p_doctor_ids (line 301) with no length or row limit, so a large array multiplies the work inside one SECURITY DEFINER call.",
+        "evidence": "queue-notifications.sql:301",
+        "input_controller": "An anonymous visitor calling the Supabase RPC with the public anon key.",
+        "before": "An anonymous visitor can already call the public doctor_queue_info and read the public directory.",
+        "gain": "They can pass an arbitrarily large uuid[] and make one call run three correlated subqueries per element, consuming database CPU and returning one row per UUID.",
+        "preconditions": "none",
+        "blast_radius": "other-tenants"
+      },
+      "tracked": null,
+      "holds_if": null,
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-a8e8df438d",
+      "step": "lifecycle pass",
+      "severity": "low",
+      "confidence": "high",
+      "title": "Queue notification dedupe log is written before sending and never cleared, so a failed send or a repeated status transition suppresses the notification permanen",
+      "file": "queue-notifications.sql",
+      "line": 40,
+      "category": "lost-notification-partial-failure",
+      "attacker": "none required; reaches any patient through a transient failure or a normal status cycle",
+      "path": "queue_entries change -> queue_entry_notify -> queue_notify_send inserts (queue_id, kind) into queue_notify_log at queue-notifications.sql:40 -> notification insert fails and is swallowed by the exception block at :52-56 -> the log row stays -> every later call for the same (queue_id, kind) returns at :43 -> patient never gets that notification; the same happens when a status goes waiting -> in_consultation -> skipped -> waiting -> in_consultation because 'called' is already logged",
+      "missing_control": "no rollback or deletion of the dedupe row when the notification insert fails, and no clearing of the log on a backwards status transition",
+      "impact": "the patient can miss 'your turn', 'called', or 'requeued' notices while the system considers them already sent",
+      "fix": "Insert the log row and the notification in one block where failure rolls back the log (or delete the log row in the exception handler), and key or clear the log by transition instead of only by (queue_id, kind).",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "low",
+        "reason": "queue_notify_send inserts the dedupe row first (queue-notifications.sql:40-43) and swallows notification-insert errors (:52-56) without deleting it, and nothing clears the log, so later sends for the same (queue_id, kind) return at :43.",
+        "evidence": "queue-notifications.sql:40",
+        "input_controller": "No attacker; the trigger runs as the system on ordinary queue changes.",
+        "before": "Patients already receive a notification for the first transition of each kind.",
+        "gain": "A lost notification for a patient when the notification insert fails, or when a status returns to a state whose kind was already logged.",
+        "preconditions": "A transient failure of the notifications insert, or a status cycle back through the same kind.",
+        "blast_radius": "own"
+      },
+      "tracked": null,
+      "holds_if": null,
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "F-1ae928f1fb",
+      "step": "unit review",
+      "severity": "low",
+      "confidence": "high",
+      "title": "Non-atomic pending-request check lets one hospital create multiple pending subscription requests",
+      "file": "subscription-requests.sql",
+      "line": 96,
+      "category": "race-condition",
+      "attacker": "An authenticated hospital_admin of a tenant.",
+      "path": "Concurrent request_subscription() RPC calls -> each executes the EXISTS check for a pending row at subscription-requests.sql:96-101 before any insert -> no lock or unique constraint prevents all calls from seeing no pending row -> each inserts a pending subscription_requests row at subscription-requests.sql:107-112 and notifies the owner.",
+      "missing_control": "An atomic uniqueness guarantee for pending requests per hospital (for example a partial unique index on (hospital_id) WHERE status = 'pending', or a per-hospital advisory lock/row lock).",
+      "impact": "The documented one-pending-request rule is bypassed, allowing duplicate pending requests with the same receipt path and notification spam; if the owner approves more than one duplicate, the same payment can grant multiple subscription periods.",
+      "fix": "Add a partial unique index on subscription_requests(hospital_id) WHERE status = 'pending' and handle unique_violation by raising REQUEST_PENDING, or lock the hospital row before the EXISTS check.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "low",
+        "reason": "The EXISTS check at lines 96-101 has no unique index or lock and the insert at 107-112 follows it, so two concurrent transactions can both see no pending row and insert.",
+        "evidence": "subscription-requests.sql:96",
+        "input_controller": "An authenticated hospital administrator of one tenant.",
+        "before": "The administrator can already submit one pending subscription request and read their hospital's requests.",
+        "gain": "Concurrent calls let them create more than one pending request for the same hospital, bypassing the one-pending rule and enabling duplicate notifications and, if the owner approves several, extra subscription periods.",
+        "preconditions": "Concurrent RPC calls; for extra subscription periods, the owner approves more than one duplicate.",
+        "blast_radius": "own"
+      },
+      "tracked": null,
+      "holds_if": null,
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "F-aedee279c2",
+      "step": "unit review",
+      "severity": "low",
+      "confidence": "high",
+      "title": "Subscription request existence and status leaked before authorization check",
+      "file": "subscription-requests.sql",
+      "line": 142,
+      "category": "information-disclosure",
+      "attacker": "Any authenticated user, including a user from another hospital or a patient.",
+      "path": "Caller-controlled p_id -> cancel_subscription_request() at subscription-requests.sql:129 (SECURITY DEFINER, bypasses RLS on subscription_requests) -> SELECT ... FOR UPDATE at line 138 -> REQUEST_NOT_FOUND (lines 139-140) when missing, REQUEST_NOT_PENDING (lines 142-143) when non-pending, and FORBIDDEN (lines 145-146) only after those checks when pending but not authorized.",
+      "missing_control": "Authorization check before revealing existence/status, or a single indistinguishable error for missing, unauthorized, and non-pending requests.",
+      "impact": "An authenticated user can probe sequential bigint IDs and learn whether another hospital's subscription request exists and whether it is pending, cancelling, approved, or rejected.",
+      "fix": "Check is_super_admin()/is_hospital_admin(v_req.hospital_id) immediately after reading the row and return the same REQUEST_NOT_FOUND error for nonexistent, unauthorized, and non-pending rows.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "low",
+        "reason": "cancel_subscription_request is SECURITY DEFINER and returns distinct errors for missing and non-pending rows at lines 138-144 before the authorization check at line 145.",
+        "evidence": "subscription-requests.sql:142",
+        "input_controller": "Any authenticated user, including a patient or a user of another hospital.",
+        "before": "An authenticated user can read their own hospital's requests and call other RPCs, but not another hospital's subscription requests.",
+        "gain": "They can distinguish REQUEST_NOT_FOUND, REQUEST_NOT_PENDING and FORBIDDEN for arbitrary bigint IDs and learn whether another hospital's request exists and whether it is pending, approved, rejected or cancelled.",
+        "preconditions": "An authenticated account.",
+        "blast_radius": "other-tenants"
+      },
+      "tracked": null,
+      "holds_if": null,
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-c6f74cceb2",
+      "step": "lifecycle pass",
+      "severity": "low",
+      "confidence": "medium",
+      "title": "Ad delete is not restricted to pending ads",
+      "file": "hospital.js",
+      "line": 563,
+      "category": "delete-without-state-guard",
+      "attacker": "a hospital admin of one tenant; input is the id of a pending ad shown in their admin ad list",
+      "path": "hospital admin session -> hospital.js:546 (delete button rendered only for ads with status='pending') -> hospital.js:563 (delete filtered only by id, with no status predicate) -> row deleted although its status is no longer 'pending' (the owner approved it via owner.js:461)",
+      "missing_control": "restrict the delete to rows whose status is still 'pending', like the ads_update policy does (security-fixes.sql:10)",
+      "impact": "The hospital admin can delete an ad that the owner has already approved (or that became approved after the list was rendered), removing it from the hospital data and from the public display.",
+      "fix": "add a status='pending' condition to the delete (filtered delete or a guarded RPC), so a non-pending ad cannot be deleted.",
+      "check": {
+        "verdict": "unclear",
+        "severity": "low",
+        "reason": "hospital.js:563 indeed filters only by id, but whether the row is deleted is decided by the advertisements delete RLS policy, which is not in this repository; the affected data is the admin's own hospital's ad.",
+        "evidence": "hospital.js:563",
+        "input_controller": "A hospital admin of one tenant who can send API requests directly, not only click the rendered button.",
+        "before": "The admin controls their own hospital's ad content and can update a pending ad; the delete button is offered only for pending ads (hospital.js:546).",
+        "gain": "Deleting one of their own hospital's ads that is no longer pending, if the advertisements delete policy permits it.",
+        "preconditions": "The advertisements delete RLS policy allows a hospital admin to delete a non-pending row (policy not in the repository), and the ad became approved after the list was rendered.",
+        "blast_radius": "own"
+      },
+      "tracked": null,
+      "holds_if": null,
+      "also": [],
+      "reported_severity": "medium",
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "F-fd890d328e",
+      "step": "unit review",
+      "severity": "low",
+      "confidence": "medium",
+      "title": "Calendar line escaping leaves bare CR injection in ICS fields",
+      "file": "patient.js",
+      "line": 113,
+      "category": "line-protocol-injection",
+      "attacker": "A hospital administrator controlling doctor or hospital display fields",
+      "path": "Hospital administrator stores a bare CR plus forged iCalendar lines in a field such as doctors.full_name loaded at patient.js:165-168 -> patient.js:290-299 passes it as title/location to icsFile() -> patient.js:124-126 calls line() -> patient.js:113 escapes only /\\r?\\n/g and leaves a lone CR intact -> downloadIcs writes the text/calendar blob at patient.js:140-149 -> the calendar application parses the bare CR as a line break",
+      "missing_control": "line() does not escape or reject a standalone carriage return",
+      "impact": "Forged iCalendar properties or components can be injected into the downloaded appointment file, such as misleading descriptions, links, or reminders",
+      "fix": "Escape every CR and LF for TEXT values using /[\\r\\n]/g and reject bare CR in the source fields",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "low",
+        "reason": "line() at patient.js:113 escapes CRLF and LF but not a lone CR, and the administrator-controlled doctor name and hospital name/address reach it at lines 296-298 and 438-440.",
+        "evidence": "patient.js:113",
+        "input_controller": "A hospital administrator who controls the doctor and hospital display fields.",
+        "before": "The administrator can already set the doctor's name and the hospital's name and address, which are shown to patients and written into the calendar file.",
+        "gain": "They can inject a bare CR that survives line() and forge extra iCalendar properties or components in the patient's downloaded .ics file.",
+        "preconditions": "The victim imports the .ics in a calendar application that treats a bare CR as a line delimiter.",
+        "blast_radius": "other-users"
+      },
+      "tracked": null,
+      "holds_if": "If the victim's calendar application treats a bare CR as a line delimiter when importing the downloaded .ics file.",
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-f242cc2540",
+      "step": "lifecycle pass",
+      "severity": "low",
+      "confidence": "medium",
+      "title": "Review creation does not re-check the one-review-per-appointment rule or the completed-appointment status",
+      "file": "patient.js",
+      "line": 460,
+      "category": "race-condition",
+      "attacker": "A patient (authenticated, low privilege) who controls which appointment's review form is submitted; input: an appointment id taken from the patient's own (possibly stale or offline-cached) appointment list",
+      "path": "input: a patient who sees a review form for appointment A (patient.js:411 shows the button because the local reviewed set lacks A and the appointment row shows status completed) -> step: the unreviewed check is client-side only (patient.js:378 reads the patient's reviewed appointments from the reviews table; the set used for the gate is the one read at page load, and the offline cache fallback at patient.js:385-389 can serve a stale set) -> step: the insert sends appointment_id A without re-checking that no review exists for A and without re-checking that A is completed (patient.js:460-463) -> operation: a review row for appointment A is stored with status pending even though A may already have a review (the same patient re-reviewing via a stale read or a second tab) or may no longer be completed",
+      "missing_control": "At the insert, verify that the appointment exists with status = 'completed' and that no review row already exists for appointment_id (one review per appointment), for example via a unique constraint on reviews.appointment_id or an insert RPC that checks both conditions",
+      "impact": "One appointment can end up with multiple review rows: the same patient can submit a second review for an appointment they already reviewed when the checked reviewed-set is stale (offline cache or a second tab), and a review can be created for an appointment that is no longer completed because the completed-status gate at patient.js:411 is not re-applied at the insert; approved duplicates inflate the hospital/doctor rating averages and appear in the public review lists, so the one-review-per-appointment rule is bypassed",
+      "fix": "Enforce the rule and the lifecycle condition server-side: a unique constraint on reviews.appointment_id (or an RPC that checks appointment status = 'completed' and the absence of an existing review before insert), and re-check both conditions in the insert path instead of relying on the client-side gating at patient.js:411",
+      "check": {
+        "verdict": "unclear",
+        "severity": "low",
+        "reason": "The insert at patient.js:460-463 trusts the client-side gate, but whether a duplicate or non-completed review is accepted is decided by the reviews table constraints and insert RLS policy, which are not in this repository.",
+        "evidence": "patient.js:460",
+        "input_controller": "An authenticated patient who controls their own client and can send inserts directly; the appointment id is one from their own list.",
+        "before": "The patient can already submit one review per appointment, and can craft the insert request with any fields they control.",
+        "gain": "Extra pending review rows, or a review on a non-completed appointment, if no unique constraint or insert-time check exists.",
+        "preconditions": "No unique constraint on reviews.appointment_id and an insert policy that does not check the appointment's status (schema not in the repository); owner approval for a duplicate to affect public averages.",
+        "blast_radius": "own"
+      },
+      "tracked": null,
+      "holds_if": null,
+      "also": [],
+      "reported_severity": "medium",
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-da9894eefc",
+      "step": "variant search",
+      "severity": "low",
+      "confidence": "medium",
+      "title": "Patient appointment cache survives every sign-out except the patient-panel logout",
+      "file": "patient.js",
+      "line": 321,
+      "category": "stale-local-data-across-accounts",
+      "attacker": "the next user of a shared browser, who can open developer tools on the origin",
+      "path": "patient A opens the appointments tab -> the tab stores the appointment list under 'appts:' + A's profile id (patient.js:367, cacheSet at patient.js:383, plaintext put at idb.js:40-41) -> A ends the session through the inactive-account sign-out (app.js:410), the booking-page sign-out (app.js:489), a role-panel sign-out (app.js:367, 420, 427, 434, 441), or token expiry -> the shared SIGNED_OUT handler only re-routes (app.js:504-510) and the cache is cleared only by the patient-panel logout (patient.js:321) -> user B opens IndexedDB 'tabeeb-offline', store 'cache' (idb.js:12-16) and reads A's rows",
+      "missing_control": "clearing the per-user cache on every sign-out or expiry, not only in the patient-panel logout; alternatively an expiry or a per-session key",
+      "impact": "B reads A's appointment metadata: doctor and hospital names, dates and times, booking numbers, statuses, and reviewed appointment ids",
+      "fix": "Clear the cache in the shared SIGNED_OUT handler at app.js:504-510 (or before every signOut), and clear the queue there as well; do not rely on the patient panel's logout alone.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "low",
+        "reason": "The only cacheClear call is inside the patient-panel logout (patient.js:321); the SIGNED_OUT handler merely re-routes (app.js:504-510), so the plaintext appointment cache written at patient.js:383 and idb.js:40-41 survives the other sign-out and expiry paths and is readable in IndexedDB 'tabeeb-offline' by the next user.",
+        "evidence": "patient.js:321",
+        "input_controller": "The next user of a shared browser profile, who is not trusted by the app but has full access to the browser once they open developer tools on the origin.",
+        "before": "A next user of the same browser profile already has full control of that profile (extensions, history, all persisted storage) and can read anything the app leaves behind; the app's sign-out removes only the Supabase session, and the design gives the next user no access through the app UI itself.",
+        "gain": "Reads patient A's cached appointment metadata (doctor and hospital names, dates and times, booking numbers, statuses, reviewed ids) that the app intended to clear on shared devices.",
+        "preconditions": "Patient A opened the appointments tab; A's session ended without the patient-panel logout (for example account deactivation at app.js:410/489 or token expiry); the next user can open developer tools on the origin.",
+        "blast_radius": "other-users"
+      },
+      "tracked": null,
+      "holds_if": "the next user can open browser developer tools or otherwise run script on the application origin",
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-ed088ed514",
+      "step": "lifecycle pass",
+      "severity": "low",
+      "confidence": "medium",
+      "title": "Public ad query does not require the parent hospital to be active",
+      "file": "public.js",
+      "line": 242,
+      "category": "public-display-without-hospital-active",
+      "attacker": "an anonymous visitor (no input)",
+      "path": "anon visitor -> public.js:240 (query advertisements) -> public.js:242 (status='approved' filter and window filters at public.js:243-244, no constraint on the parent hospital's status) -> ad belonging to a hospital whose status is not 'active' is rendered on the home page",
+      "missing_control": "join the parent hospital and require status='active', as the hospital page does at public.js:566",
+      "impact": "An ad of a hospital that is not active (pending or suspended) is displayed publicly even though the hospital itself is not publicly listed (its hospital page returns no content at public.js:566).",
+      "fix": "add a join/filter on hospitals.status='active' in the publicAds query (both call sites: public.js:281 and public.js:578).",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "low",
+        "reason": "publicAds filters only on ad status and dates (public.js:242-244) and never joins the hospital status, while renderHospital requires status='active' (public.js:566); the ad is therefore displayed for an inactive hospital.",
+        "evidence": "public.js:242",
+        "input_controller": "An anonymous visitor; they supply no input.",
+        "before": "The visitor can already see the hospital's approved ad and name on the hospital page when the hospital is active.",
+        "gain": "An approved ad (title, body, image, hospital name) of a hospital that is pending or suspended is shown on the home page.",
+        "preconditions": "An approved ad inside its date window belongs to a hospital that later became inactive, or a pending hospital whose ad was approved.",
+        "blast_radius": "none"
+      },
+      "tracked": null,
+      "holds_if": null,
+      "also": [],
+      "reported_severity": "medium",
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "X-8099fe229f",
+      "step": "lifecycle pass",
+      "severity": "low",
+      "confidence": "medium",
+      "title": "Offline queueing is decided by navigator.onLine, so a request whose response was lost is queued again",
+      "file": "reception.js",
+      "line": 169,
+      "category": "duplicate-operation",
+      "attacker": "receptionist of a hospital; input: a QR token or booking number whose check_in request reached the server but whose response was lost",
+      "path": "reception.js:247 (QR token format) / reception.js:262 (booking number) -> reception.js:162 (check_in RPC) -> reception.js:169 (!navigator.onLine) -> reception.js:171 (queueCheckin) -> idb.js:85 (flushQueue replays the same token/booking with a new client_op_id)",
+      "missing_control": "The client must base the offline queue decision on the RPC failure (fetch rejection / network error), not on navigator.onLine, so a request that reached the server is not queued a second time.",
+      "impact": "If the check_in reached the server but its response was lost, the client queues a duplicate check_in for the same token/booking; the replay is a second check_in operation for the same appointment (or is rejected as duplicate and stranded as failed).",
+      "fix": "Queue only when the RPC call itself failed with a network error; otherwise rely on the server idempotency (p_client_op_id) and do not re-queue.",
+      "check": {
+        "verdict": "unclear",
+        "severity": "low",
+        "reason": "reception.js:169 queues only on an RPC error, and idb.js:88 replays the item's original client_op_id (generated once at reception.js:161), not a new one; whether check_in dedupes on that key is in the server function, which is not in the repository.",
+        "evidence": "idb.js:88",
+        "input_controller": "The hospital receptionist operates the shared reception client; the QR token or booking number comes from the patient, but the queue decision is made by the client the receptionist controls.",
+        "before": "The receptionist can already re-scan the same QR or re-submit the same booking number, and check_in answers an already-checked-in appointment (reception.js:189 renders already_checked_in).",
+        "gain": "At most a redundant check_in call with the same p_client_op_id; no new credential, data or state.",
+        "preconditions": "A response is lost after the server processed check_in, and the check_in RPC is not idempotent on p_client_op_id.",
+        "blast_radius": "own"
+      },
+      "tracked": null,
+      "holds_if": null,
+      "also": [],
+      "reported_severity": "medium",
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    },
+    {
+      "id": "F-ca22639319",
+      "step": "unit review",
+      "severity": "low",
+      "confidence": "medium",
+      "title": "Prefix-only receipt path validation accepts traversal segments",
+      "file": "subscription-requests.sql",
+      "line": 83,
+      "category": "path-traversal",
+      "attacker": "An authenticated hospital_admin of one tenant controlling p_receipt_path and the uploaded storage object name.",
+      "path": "Hospital admin supplies p_receipt_path -> request_subscription() only checks p_receipt_path LIKE hospital_id || '/%' at subscription-requests.sql:83 (and the storage policies at lines 262 and 279 only check split_part(name, '/', 1)) -> paths containing '..' such as '<own_id>/../<other_id>/requests/<file>' pass -> those paths are later passed to storage signed-URL/download calls in hospital.js:798 and owner.js:367.",
+      "missing_control": "Validation that receipt_path/object name contains only safe path segments with no '.', '..', empty, or encoded traversal components, and matches the '<hospital_id>/requests/<file>' layout.",
+      "impact": "If Supabase Storage resolves or stores '..' segments, a hospital admin could escape their own storage prefix and access or write into another hospital's payment-receipt folder.",
+      "fix": "Normalize and validate both the RPC parameter and storage object name, rejecting any segment equal to '.' or '..', backslashes, encoded traversal, or paths not matching '<hospital_id>/requests/<single_file_name>'.",
+      "check": {
+        "verdict": "confirmed",
+        "severity": "low",
+        "reason": "request_subscription only checks p_receipt_path LIKE hospital_id || '/%' (line 83) and the storage policies only check split_part(name,'/',1) (lines 262,279), so '..' segments pass; the deciding behavior is in Storage.",
+        "evidence": "subscription-requests.sql:83",
+        "input_controller": "An authenticated hospital administrator of one tenant who supplies p_receipt_path and can upload storage objects.",
+        "before": "The administrator can already upload and read objects under their own hospital prefix and create subscription requests.",
+        "gain": "They can pass a path such as <own_id>/../<other_id>/... that satisfies the LIKE check and the split_part storage policies, and if Storage resolves '..' the path addresses another hospital's receipt prefix.",
+        "preconditions": "The administrator knows or guesses the target object name, and Storage resolves '..' segments.",
+        "blast_radius": "other-tenants"
+      },
+      "tracked": null,
+      "holds_if": "Supabase Storage resolves or preserves '..' path segments in object names/signed-URL requests instead of rejecting them, causing the storage lookup to address another hospital's prefix.",
+      "also": [],
+      "location_check": {
+        "status": "ok",
+        "problems": []
+      }
+    }
+  ],
+  "primitives": [
+    {
+      "id": "X-cfe2686571",
+      "step": "cross-unit pass",
+      "title": "CDN-hosted scripts run without integrity checks, exposing Supabase sessions",
+      "file": "app.js",
+      "line": 3,
+      "severity": "medium",
+      "would_need": "Compromise of cdn.jsdelivr.net or the published pinned npm package (or equivalent upstream takeover) so the imported script body is attacker-controlled.",
+      "would_give": "Arbitrary script execution in the application origin for every user who loads the app, exposing their Supabase session token and all tenant data reachable as that user.",
+      "reason": "app.js:3 statically imports the Supabase client from cdn.jsdelivr.net with no integrity check while index.html:8 allows all scripts from that host, reception.js:89 and patient.js:55 load further libraries the same way, and sw.js:35-45 serves cached CDN responses cache-first; the code therefore trusts an external CDN for executable bytes, but exploiting it requires compromising that CDN or package."
+    }
+  ],
+  "open": [
+    {
+      "id": "N-u001",
+      "step": "round1",
+      "claim": "idb.js:81-100 flushes a shared offline queue under whatever session app.js:545 has and the queue is not cleared on logout, but this only replays the previous receptionist's check-in and relies on server-side check_in authorization, so no additional privilege is shown.",
+      "decides": "Whether the Supabase public.check_in RPC verifies that the current auth.uid() is active receptionist staff for the appointment's hospital and enforces its queue window; read in the hosted Supabase database function definition, not present in this repository.",
+      "evidence": "idb.js:81-90; app.js:545; reception.js:162-174"
+    },
+    {
+      "id": "N-u001",
+      "step": "round1",
+      "claim": "hospital.js:501 and hospital.js:540 interpolate unknown status strings unescaped, but advertisements.status is the moderation_status enum and no attacker-controlled appointments.status write path exists in the repository.",
+      "decides": "The allowed values of appointments.status and advertisements.status (including the moderation_status enum definition) and whether any external RPC/RLS path lets an attacker write arbitrary status text; read in the Supabase schema and function definitions, not present in this repository.",
+      "evidence": "hospital.js:500-504,528-541"
+    },
+    {
+      "id": "N-u003",
+      "step": "round1",
+      "claim": "profiles/hospitals INSERT guards depend on Supabase RLS policies not present in this repository.",
+      "decides": "The INSERT RLS policies and table definitions for public.profiles and public.hospitals, including whether insert paths constrain caller-supplied role, is_active, status, and is_featured server-side; read in the Supabase database policy definitions, not present in this repository.",
+      "evidence": "security-fixes.sql:45-48,70-73"
+    },
+    {
+      "id": "C-1-s001",
+      "step": "lifecycle",
+      "claim": "The supabase-js client stores the session in browser storage by default",
+      "decides": "Whether the stored session copy is subject to the client-side signOut clearing, which affects whether a revoked session can be re-accepted by a later route.",
+      "evidence": "app.js:47"
+    },
+    {
+      "id": "C-2-s001",
+      "step": "lifecycle",
+      "claim": "The SQL functions is_super_admin, is_hospital_admin and the RPC request_hospital_registration exist in the repository with the authorization checks the map claims",
+      "decides": "The auth.uid()/is_super_admin()/is_hospital_admin() checks inside the security definer RPCs cannot be read, so their flow checks are open.",
+      "evidence": "subscription-requests.sql:73"
+    },
+    {
+      "id": "C-3-s001",
+      "step": "lifecycle",
+      "claim": "Supabase revokes other sessions when a password is updated (updateUser) or when a new sign-in occurs",
+      "decides": "Whether the recovery/password-update path (paths.0) and password login (creates.0) leave other sessions valid, which decides if the session-fixation block can be confirmed there.",
+      "evidence": "app.js:157 and app.js:207"
+    },
+    {
+      "id": "C-1-s002",
+      "step": "lifecycle",
+      "claim": "The profile row is auto-created on sign-up by a trigger on auth.users (definition not in the repository)",
+      "decides": "Whether the Supabase project contains the trigger; cannot be read from the repository.",
+      "evidence": "app.js:288 and the map entry creates.0"
+    },
+    {
+      "id": "C-2-s002",
+      "step": "lifecycle",
+      "claim": "The owner_create_hospital / add_staff RPC definitions (derived hospital_staff membership) are not in the repository",
+      "decides": "Whether the hospital admin identifier of owner_create_hospital is validated against an existing profile and its role; not readable from the repository.",
+      "evidence": "owner.js:186 and owner.js:186 call site"
+    },
+    {
+      "id": "C-3-s002",
+      "step": "lifecycle",
+      "claim": "The profiles_guard trigger from security-fixes.sql is installed in the Supabase project",
+      "decides": "Whether the policies-backup.sql:5 restore can change role and is_active of a profile row.",
+      "evidence": "security-fixes.sql:70"
+    },
+    {
+      "id": "C-1-s003",
+      "step": "lifecycle",
+      "claim": "The server-side RPCs of the family (request_hospital_registration, owner_create_hospital, owner_set_hospital_status, doctor_availability, book_appointment, display_queue) enforce the hospital status transitions and re-check hospitals.status='active' at the operation, so a hospital suspended after a client-side check is still rejected by the operation",
+      "decides": "I cannot read whether owner_set_hospital_status validates status transitions or whether book_appointment/display_queue re-check the hospital status, so the two-flow race (suspend after the page check) cannot be confirmed.",
+      "evidence": "README.md:63"
+    },
+    {
+      "id": "C-1-s004",
+      "step": "lifecycle",
+      "claim": "The hospital_staff table DDL, its RLS policies, and the add_staff/remove_staff/owner_create_hospital/request_hospital_registration server functions are not readable in the repository",
+      "decides": "the server-side authorization and lifecycle (create/remove/disable) of hospital_staff rows cannot be confirmed",
+      "evidence": "README.md:69, hospital.js:626, hospital.js:634, owner.js:186"
+    },
+    {
+      "id": "C-3-s004",
+      "step": "lifecycle",
+      "claim": "the reception.js:405 membership read enforces staff_role='receptionist'",
+      "decides": "the role check is absent and its effect cannot be confirmed",
+      "evidence": "reception.js:404-406"
+    },
+    {
+      "id": "C-1-s005",
+      "step": "lifecycle",
+      "claim": "owner_set_subscription (manual activation at owner.js:225 and the dynamic call at subscription-requests.sql:189) enforces super-admin-only execution and an active-plan check",
+      "decides": "Whether owner_set_subscription rechecks is_super_admin()/plan is_active/no-existing-active-subscription cannot be read from the repo.",
+      "evidence": "owner.js:225 / subscription-requests.sql:189"
+    },
+    {
+      "id": "C-2-s005",
+      "step": "lifecycle",
+      "claim": "The subscriptions table, its RLS policies, and the one-row-per-hospital/expiry semantics (referenced by stores.4 and the hospital.js:864 query)",
+      "decides": "Whether a hospital can hold multiple live subscription rows and how status changes (expire/disable at hospital.js:900) are represented cannot be read.",
+      "evidence": "hospital.js:864"
+    },
+    {
+      "id": "C-3-s005",
+      "step": "lifecycle",
+      "claim": "The bodies of is_super_admin(), is_hospital_admin(), trim_scale(), and the other helper functions used by subscription-requests.sql",
+      "decides": "The exact authorization predicates of the SQL checks cannot be read.",
+      "evidence": "subscription-requests.sql:44"
+    },
+    {
+      "id": "C-4-s005",
+      "step": "lifecycle",
+      "claim": "The base schema (tables, RLS policies, storage policies, trigger functions) exists only outside the readable repository files",
+      "decides": "Policies and constraints that the delta files assume (subscriptions table constraints, storage.objects select policies, subscriptions RLS) cannot be verified.",
+      "evidence": "tabeeb-full.zip"
+    },
+    {
+      "id": "C-1-s006",
+      "step": "lifecycle",
+      "claim": "check_in RPC enforces one check-in per appointment and binds the token/booking number to the caller's hospital",
+      "decides": "Whether a second check_in for the same token/booking/appointment is an error (which would strand duplicate queued items as failed) or idempotent success cannot be read from the repository.",
+      "evidence": "reception.js:162"
+    },
+    {
+      "id": "C-2-s006",
+      "step": "lifecycle",
+      "claim": "reschedule_appointment / cancel_appointment verify that p_appointment_id belongs to the requesting principal's data",
+      "decides": "Whether a patient can pass another patient's appointment id as oldId and cancel/reschedule that appointment cannot be read from the repository.",
+      "evidence": "patient.js:263"
+    },
+    {
+      "id": "C-3-s006",
+      "step": "lifecycle",
+      "claim": "check_in RPC validates p_booking_number against stored booking numbers (client does no format/ownership check)",
+      "decides": "Whether an arbitrary or foreign booking number can reach check_in via p_booking_number is not readable from the repository.",
+      "evidence": "reception.js:358"
+    },
+    {
+      "id": "C-4-s006",
+      "step": "lifecycle",
+      "claim": "check_in is idempotent per client_op_id (replay of the same operation with the same p_client_op_id does not create a second check-in)",
+      "decides": "Whether the duplicate-replay handling in flushQueue can rely on the server deduping by client_op_id.",
+      "evidence": "idb.js:88"
+    },
+    {
+      "id": "C-1-s007",
+      "step": "lifecycle",
+      "claim": "The advertisements table schema, its base RLS policies (select/insert/delete) and the RPC bodies owner_review_ad and owner_retract_ad are present in the repository",
+      "decides": "Because those definitions cannot be read, claims that depend on them stay open: the state transitions of owner_review_ad/owner_retract_ad (status changes, p_days to starts_at/ends_at, reviewed_by/review_note assignment, and whether a revoked ad stops passing the public status filter), and whether the hospital_admin role check on advertisement writes is enforced by a policy in the repo (the map says it is not in the repo)",
+      "evidence": "tabeeb/README.md:71 and tabeeb/owner.js:461"
+    },
+    {
+      "id": "C-12-s008",
+      "step": "lifecycle",
+      "claim": "The review insert path enforces the one-review-per-appointment rule and the completed-appointment status check at insert time",
+      "decides": "Whether a unique constraint on reviews.appointment_id or an insert RPC check exists; not readable from the repository.",
+      "evidence": "patient.js:460"
+    },
+    {
+      "id": "C-13-s008",
+      "step": "lifecycle",
+      "claim": "owner_review_review (the rpc called at owner.js:494) re-checks that the review is still pending before applying approve or reject",
+      "decides": "Whether the function validates review.status = 'pending' before the update.",
+      "evidence": "owner.js:494"
+    },
+    {
+      "id": "C-1-s009",
+      "step": "lifecycle",
+      "claim": "A leave added after shifts are generated leaves those shifts open and bookable, so the leave does not revoke availability.",
+      "decides": "Whether doctor_availability, shift_free_slots and book_appointment exclude shifts overlapping doctor_leaves (and shifts with is_absent or is_closed). Read from the Supabase function definitions, which are not present in this repository.",
+      "evidence": "hospital.js:433"
+    },
+    {
+      "id": "C-2-s009",
+      "step": "lifecycle",
+      "claim": "Deactivating a doctor or pausing booking does not retire live_status or future shifts, and an in-flight or direct booking can still consume a shift.",
+      "decides": "Whether book_appointment rechecks doctors.is_active, doctors.booking_paused and hospitals.status atomically when it consumes a shift, and whether set_doctor_live_status rejects an inactive doctor. Both function bodies are outside this repository.",
+      "evidence": "hospital.js:295"
+    },
+    {
+      "id": "C-3-s009",
+      "step": "lifecycle",
+      "claim": "Closing a shift or marking the doctor absent races with booking: a booking can be accepted after the shift is closed or the doctor is absent.",
+      "decides": "Whether book_appointment locks the doctor_shifts row and rechecks is_closed, is_absent and booked_count < max_patients in the same transaction. Read from the function definition, not present in this repository.",
+      "evidence": "hospital.js:444"
+    },
+    {
+      "id": "C-4-s009",
+      "step": "lifecycle",
+      "claim": "Concurrent or repeated generate_shifts calls can duplicate shifts, including shifts on leave days.",
+      "decides": "Whether generate_shifts is idempotent (unique doctor/date/time key) and skips doctor_leaves dates. Read from the function and table constraints, not present in this repository.",
+      "evidence": "hospital.js:427"
+    },
+    {
+      "id": "C-5-s009",
+      "step": "lifecycle",
+      "claim": "The home page lists doctors from doctors_public_status without rechecking is_active or hospital status, so an inactive doctor or a doctor of a suspended hospital can appear as available.",
+      "decides": "Whether the doctors_public_status view filters doctors.is_active and hospitals.status. The view definition is not in this repository.",
+      "evidence": "public.js:230"
+    },
+    {
+      "id": "C-1-s010",
+      "step": "lifecycle",
+      "claim": "A hospital admin can overwrite or plant objects in hospital-media outside their own hospital because uploadMedia uses upsert at a path prefix with only client-side checks.",
+      "decides": "the deployed storage.objects INSERT/UPDATE policies for bucket hospital-media (not in the repository); they must require the object name to start with the caller's hospital_id and the caller to be an active hospital_admin of that hospital.",
+      "evidence": "hospital.js:81"
+    },
+    {
+      "id": "C-2-s010",
+      "step": "lifecycle",
+      "claim": "The doctor photo update by id alone can change another hospital's doctor when the doctors UPDATE policy is not hospital-scoped.",
+      "decides": "the doctors UPDATE policy in the deployed database; if it admits any authenticated user or any hospital admin, a hospital admin can overwrite another hospital's doctor photo.",
+      "evidence": "hospital.js:266"
+    },
+    {
+      "id": "C-1-s011",
+      "step": "lifecycle",
+      "claim": "The notifications list, unread count, and mark-all-read queries carry no user_id filter and rely entirely on RLS; a missing or permissive notifications policy would let any authenticated user read or mark other users' notifications.",
+      "decides": "the SELECT and UPDATE RLS policies on public.notifications in the deployed Supabase project",
+      "evidence": "patient.js:575"
+    },
+    {
+      "id": "C-2-s011",
+      "step": "lifecycle",
+      "claim": "owner_broadcast_notification receives its audience from the browser and its server-side authorization is not in the repository; if the RPC is granted broadly, any authenticated user could broadcast notifications.",
+      "decides": "the body and grants of owner_broadcast_notification in the deployed database",
+      "evidence": "owner.js:518"
+    },
+    {
+      "id": "C-1-s012",
+      "step": "lifecycle",
+      "claim": "A hospital admin can exceed the plan's max_doctors, max_branches, or max_staff because the limits are only displayed.",
+      "decides": "Whether the RLS policy on doctors, hospital_staff, or hospital_branches, or the add_staff RPC, compares the active subscription's max_* before insert; those definitions are not in the repository.",
+      "evidence": "hospital.js:303"
+    },
+    {
+      "id": "C-2-s012",
+      "step": "lifecycle",
+      "claim": "A pending subscription request can still activate a plan after the owner deactivates or reprices it.",
+      "decides": "Whether owner_set_subscription re-reads subscription_plans.is_active and the current limits before creating the subscription; its definition is not in the repository.",
+      "evidence": "subscription-requests.sql:189"
+    },
+    {
+      "id": "C-3-s012",
+      "step": "lifecycle",
+      "claim": "Catalog writes to subscription_plans, cities, areas, and specialties are authorized only by RLS that is not in the repository.",
+      "decides": "Whether RLS on subscription_plans, cities, areas, and specialties restricts insert and update to super_admin; the policy definitions are not in the repository.",
+      "evidence": "owner.js:286"
+    },
+    {
+      "id": "C-1-s013",
+      "step": "lifecycle",
+      "claim": "A check-in queued offline by one signed-out account is replayed under the next account's session, so it can act with the wrong principal's authority",
+      "decides": "Whether the check_in RPC derives the hospital and actor from auth.uid() and rejects a token/booking_number outside the caller's hospital. It is decided in the check_in function definition, which is server-side Supabase SQL and is not present in this repository (README.md:67 lists it only).",
+      "evidence": "idb.js:81"
+    },
+    {
+      "id": "C-1-s014",
+      "step": "lifecycle",
+      "claim": "Any authenticated user holding the public anon key can read every support ticket (including the submitter's profile full_name and phone) or change any ticket's status, because the client talks to support_tickets directly and no RLS policy for it exists in the repository.",
+      "decides": "Whether the deployed Supabase project has RLS enabled on support_tickets with select/update restricted to super_admin (or equivalent); that grant configuration lives in the database, not in this repository, and there is no context repository.",
+      "evidence": "owner.js:538"
+    },
+    {
+      "id": "C-1-v001",
+      "step": "variants",
+      "claim": "add_staff resolves the supplied phone or email to an account and grants hospital staff access",
+      "decides": "The body of public.add_staff in the deployed Supabase schema: whether it matches p_identifier against profiles.phone or the synthetic auth email without proving ownership, and what role it grants.",
+      "evidence": "hospital.js:626"
+    },
+    {
+      "id": "C-2-v001",
+      "step": "variants",
+      "claim": "A signup under a reserved synthetic address returns an authenticated session",
+      "decides": "The Supabase Auth email-confirmation setting for the deployed project.",
+      "evidence": "app.js:288"
+    },
+    {
+      "id": "C-1-v002",
+      "step": "variants",
+      "claim": "The profile guard covers UPDATE only, so an INSERT or upsert into public.profiles could still set role/is_active to a privileged value",
+      "decides": "whether the Supabase project has an INSERT policy (or an upsert-capable policy) on public.profiles that lets an authenticated user supply role or is_active; that policy is configured in the Supabase project, not in this repository",
+      "evidence": "security-fixes.sql:71"
+    },
+    {
+      "id": "C-1-v004",
+      "step": "variants",
+      "claim": "The notification mark-all-read updates at patient.js:575 and hospital.js:592 write every unread notification row without an ownership predicate, the same reliance on externally defined RLS as the push_subscriptions writes.",
+      "decides": "Whether the Supabase RLS policy for public.notifications restricts UPDATE to rows with user_id = auth.uid(); that policy is not in the repository.",
+      "evidence": "patient.js:575"
+    },
+    {
+      "id": "F-8404a928d0",
+      "step": "unit review",
+      "claim": "",
+      "decides": "The Supabase project has email confirmation disabled (needed for the synthetic phone accounts) and add_staff resolves phone or email identifiers to the user-writable profiles.phone field or synthetic email of the matching account.",
+      "evidence": "",
+      "finding": "F-8404a928d0"
+    },
+    {
+      "id": "X-72637fbcf6",
+      "step": "lifecycle pass",
+      "claim": "",
+      "decides": "the profiles_guard trigger from security-fixes.sql is not installed in the Supabase project",
+      "evidence": "",
+      "finding": "X-72637fbcf6"
+    },
+    {
+      "id": "X-b0e8ef46b7",
+      "step": "lifecycle pass",
+      "claim": "",
+      "decides": "the send-push Edge Function delivers to every push_subscriptions row of the notification's user_id without checking which account currently uses the device.",
+      "evidence": "",
+      "finding": "X-b0e8ef46b7"
+    },
+    {
+      "id": "X-6ce5d9fe23",
+      "step": "variant search",
+      "claim": "",
+      "decides": "The attacker obtains an authenticated session (for example, email confirmation is disabled) and add_staff resolves the identifier against the user-writable profile phone or synthetic email.",
+      "evidence": "",
+      "finding": "X-6ce5d9fe23"
+    },
+    {
+      "id": "F-4540ead3fd",
+      "step": "unit review",
+      "claim": "",
+      "decides": "The server hosting index.html does not send a CSP frame-ancestors or X-Frame-Options response header.",
+      "evidence": "",
+      "finding": "F-4540ead3fd"
+    },
+    {
+      "id": "X-9c505ba655",
+      "step": "lifecycle pass",
+      "claim": "",
+      "decides": "the hospitals_guard trigger from security-fixes.sql is not installed",
+      "evidence": "",
+      "finding": "X-9c505ba655"
+    },
+    {
+      "id": "X-d6ff2621c8",
+      "step": "cross-unit pass",
+      "claim": "",
+      "decides": "The Supabase project's RLS policies on public.push_subscriptions do not enforce user_id = auth.uid() for INSERT/DELETE/SELECT or permit changing user_id.",
+      "evidence": "",
+      "finding": "X-d6ff2621c8"
+    },
+    {
+      "id": "F-fd890d328e",
+      "step": "unit review",
+      "claim": "",
+      "decides": "If the victim's calendar application treats a bare CR as a line delimiter when importing the downloaded .ics file.",
+      "evidence": "",
+      "finding": "F-fd890d328e"
+    },
+    {
+      "id": "X-da9894eefc",
+      "step": "variant search",
+      "claim": "",
+      "decides": "the next user can open browser developer tools or otherwise run script on the application origin",
+      "evidence": "",
+      "finding": "X-da9894eefc"
+    },
+    {
+      "id": "F-ca22639319",
+      "step": "unit review",
+      "claim": "",
+      "decides": "Supabase Storage resolves or preserves '..' path segments in object names/signed-URL requests instead of rejecting them, causing the storage lookup to address another hospital's prefix.",
+      "evidence": "",
+      "finding": "F-ca22639319"
+    }
+  ],
+  "refuted": [
+    {
+      "id": "F-54cbf038a3",
+      "step": "unit review",
+      "title": "QR library dynamically imported from CDN without integrity check",
+      "file": "patient.js",
+      "line": 55,
+      "verdict": "refuted",
+      "reason": "The app already imports supabase-js from the same CDN without integrity (app.js:3), so the party that controls the CDN already has full script execution; the qrcode import adds no new capability.",
+      "evidence": "app.js:3"
+    },
+    {
+      "id": "F-4b5df2dba9",
+      "step": "unit review",
+      "title": "Rollback SQL restores vulnerable advertisement RLS policy",
+      "file": "policies-backup.sql",
+      "line": 11,
+      "verdict": "refuted",
+      "reason": "policies-backup.sql:2 documents the file as the pre-fix backup for reverting; running it is a deliberate operator action, and the operator can already run arbitrary SQL, so it adds nothing an attacker can reach.",
+      "evidence": "policies-backup.sql:2"
+    },
+    {
+      "id": "X-3b4b0e67ac",
+      "step": "lifecycle pass",
+      "title": "The is_active gate is not re-applied on profile writes or in-flight operations",
+      "file": "app.js",
+      "line": 384,
+      "verdict": "refuted",
+      "reason": "app.js:408 checks is_active only at route entry, but the only affected party is the account owner, who can bypass client checks with the same session; no other principal's data is reached.",
+      "evidence": "app.js:408"
+    },
+    {
+      "id": "X-b332edf251",
+      "step": "lifecycle pass",
+      "title": "Derived rating averages are computed from truncated row sets",
+      "file": "public.js",
+      "line": 692,
+      "verdict": "not-security",
+      "reason": "public.js:692 limits the doctor reviews to 10 and public.js:698 averages those rows; this is a display-accuracy bug, not an access-control or data-exposure defect.",
+      "evidence": "public.js:692"
+    },
+    {
+      "id": "X-0fde073a7b",
+      "step": "lifecycle pass",
+      "title": "Superseded route still performs the profile load and can revoke the live session",
+      "file": "app.js",
+      "line": 406,
+      "verdict": "refuted",
+      "reason": "Although the stale check follows the await, it is still evaluated before any signOut; the superseded route only performs a harmless profile read.",
+      "evidence": "app.js:407"
+    },
+    {
+      "id": "X-58158831c0",
+      "step": "lifecycle pass",
+      "title": "Approving a subscription request creates a second active subscription for a hospital that already has one",
+      "file": "subscription-requests.sql",
+      "line": 189,
+      "verdict": "refuted",
+      "reason": "The approving actor is the super_admin, who already controls owner_set_subscription directly; the approval path adds no capability beyond that.",
+      "evidence": "subscription-requests.sql:189"
+    },
+    {
+      "id": "X-254abad30d",
+      "step": "lifecycle pass",
+      "title": "Withdrawing a subscription request leaves the payment receipt file in the bucket, still readable via signed URL",
+      "file": "subscription-requests.sql",
+      "line": 149,
+      "verdict": "refuted",
+      "reason": "cancel_subscription_request only sets status to cancelled at subscription-requests.sql:149-151; receipts_select at subscription-requests.sql:268-282 authorizes by bucket and hospital prefix, so the same admins could already read the object. This is data retention, not a new exposure.",
+      "evidence": "subscription-requests.sql:149"
+    },
+    {
+      "id": "X-02ba518090",
+      "step": "lifecycle pass",
+      "title": "The hospital subscription tab treats the latest subscription row as current regardless of status or expiry",
+      "file": "hospital.js",
+      "line": 892,
+      "verdict": "not-security",
+      "reason": "hospital.js:892 takes cur.data[0] without filtering status or ends_at, so the tab can show a stale plan; this is a UI correctness issue for the admin's own hospital.",
+      "evidence": "hospital.js:892"
+    },
+    {
+      "id": "X-8f3324e2c7",
+      "step": "lifecycle pass",
+      "title": "Duplicate offline-queued check-ins are retained as failed after the first replay succeeds",
+      "file": "idb.js",
+      "line": 96,
+      "verdict": "not-security",
+      "reason": "idb.js:96-97 keeps any non-network error as a failed queue item; even if a duplicate produces such an error, the effect is a local queue entry for the receptionist's own operation, with no access or data of another party.",
+      "evidence": "idb.js:96"
+    },
+    {
+      "id": "X-cc8b13118a",
+      "step": "lifecycle pass",
+      "title": "Offline appointment cache is rendered without lifecycle revalidation",
+      "file": "patient.js",
+      "line": 390,
+      "verdict": "not-security",
+      "reason": "The stale copy is the patient's own data, the UI warns it may be old (patient.js:421), and offline only the ICS export is bound (patient.js:426-446) because the rest returns at patient.js:448.",
+      "evidence": "patient.js:448"
+    },
+    {
+      "id": "X-cc7288fe82",
+      "step": "lifecycle pass",
+      "title": "Ad update path bypasses the create-time title and kind validation",
+      "file": "security-fixes.sql",
+      "line": 12,
+      "verdict": "not-security",
+      "reason": "The update policy keeps the ad pending and fixes status, price, sort order, dates and reviewer (security-fixes.sql:12-22), so the admin only changes content of their own ad that the owner still reviews; kind is rendered with a fallback and title is escaped.",
+      "evidence": "security-fixes.sql:12"
+    },
+    {
+      "id": "X-3e330d9496",
+      "step": "lifecycle pass",
+      "title": "Deactivated cities and specialties remain usable in public search",
+      "file": "public.js",
+      "line": 506,
+      "verdict": "not-security",
+      "reason": "The queries filter the parent hospital on status='active' (public.js:501, 526), so the missing cities.is_active/specialties.is_active predicates only let a stale filter value keep matching already-public active facilities; no confidentiality or integrity boundary is crossed.",
+      "evidence": "public.js:506"
+    },
+    {
+      "id": "X-25c1e6a3a3",
+      "step": "lifecycle pass",
+      "title": "request_subscription accepts a receipt path that does not exist in the bucket",
+      "file": "subscription-requests.sql",
+      "line": 81,
+      "verdict": "refuted",
+      "reason": "The path check only enforces a hospital-id prefix (subscription-requests.sql:81-85), but the same administrator can already submit a request referencing an uploaded arbitrary file, so skipping the upload adds no capability; payment verification rests on the owner's manual review, which is unchanged. The real behaviour is a data-integrity/UX gap, not an added security gain.",
+      "evidence": "subscription-requests.sql:81"
+    }
+  ],
+  "gaps": [],
+  "sources": {
+    "unit": "report/findings.json",
+    "passes": [
+      "report/cross-unit.json",
+      "report/lifecycle/cross-unit.json",
+      "report/variants/cross-unit.json"
+    ]
+  }
+}

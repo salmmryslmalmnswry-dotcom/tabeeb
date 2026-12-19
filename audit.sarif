@@ -1,0 +1,386 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "security-audit-unit-review",
+          "rules": [
+            {
+              "id": "account-squatting",
+              "name": "account-squatting",
+              "shortDescription": {
+                "text": "account-squatting"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "external/cwe/cwe-287"
+                ]
+              }
+            },
+            {
+              "id": "runtime-script-inclusion-integrity",
+              "name": "runtime-script-inclusion-integrity",
+              "shortDescription": {
+                "text": "runtime-script-inclusion-integrity"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "external/cwe/cwe-494"
+                ]
+              }
+            },
+            {
+              "id": "improper-authorization",
+              "name": "improper-authorization",
+              "shortDescription": {
+                "text": "improper-authorization"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "external/cwe/cwe-863"
+                ]
+              }
+            },
+            {
+              "id": "clickjacking",
+              "name": "clickjacking",
+              "shortDescription": {
+                "text": "clickjacking"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "external/cwe/cwe-1021"
+                ]
+              }
+            },
+            {
+              "id": "resource-exhaustion",
+              "name": "resource-exhaustion",
+              "shortDescription": {
+                "text": "resource-exhaustion"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "external/cwe/cwe-770"
+                ]
+              }
+            },
+            {
+              "id": "race-condition",
+              "name": "race-condition",
+              "shortDescription": {
+                "text": "race-condition"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "external/cwe/cwe-362"
+                ]
+              }
+            },
+            {
+              "id": "information-disclosure",
+              "name": "information-disclosure",
+              "shortDescription": {
+                "text": "information-disclosure"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "external/cwe/cwe-203"
+                ]
+              }
+            },
+            {
+              "id": "line-protocol-injection",
+              "name": "line-protocol-injection",
+              "shortDescription": {
+                "text": "line-protocol-injection"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "external/cwe/cwe-93"
+                ]
+              }
+            },
+            {
+              "id": "path-traversal",
+              "name": "path-traversal",
+              "shortDescription": {
+                "text": "path-traversal"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "external/cwe/cwe-22"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "account-squatting",
+          "level": "error",
+          "message": {
+            "text": "Unverified phone and reserved synthetic-email identifiers allow account squatting. The attacker claims another persons phone or email identity, blocks that victims registration and phone password recovery (recovery is explicitly blocked for @phone.tabeeb.app at app.js:115), and if add_staff resolves the claimed identifier the attacker receives hospital staff access and that hospitals patient and appointment data. Missing control: Registration does not reject the reserved @phone.tabeeb.app namespace and no control verifies ownership (email confirmation or OTP) of the email/phone identifier before it is stored in the profile and used for account lookup. Fix: Reject @phone.tabeeb.app addresses in email registration and verify phone/email ownership with OTP or confirmed email before storing or using either identifier; make add_staff require a verified invitation bound to the authenticated account instead of a bare phone/email string."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.js"
+                },
+                "region": {
+                  "startLine": 64
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "8404a928d0d46c6edc4f75edbc9bb47a"
+          },
+          "properties": {
+            "severity": "high",
+            "confidence": "medium",
+            "security-severity": "8.0",
+            "second_check": "confirmed"
+          }
+        },
+        {
+          "ruleId": "runtime-script-inclusion-integrity",
+          "level": "warning",
+          "message": {
+            "text": "QR library dynamically imported from CDN without integrity check. Arbitrary JavaScript runs with the patient's origin privileges and can read the Supabase session token and appointment/profile data or make authenticated requests as that patient. Missing control: No integrity hash or self-hosted copy binds the imported module bytes, unlike the SRI-pinned Leaflet loader in map.js:14-31. Fix: Vendor or self-host the QR library locally, or load a pinned classic script with SRI and restrict script-src to self."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "patient.js"
+                },
+                "region": {
+                  "startLine": 55
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "54cbf038a38428c2dd9f656d2cba530b"
+          },
+          "properties": {
+            "severity": "medium",
+            "confidence": "high",
+            "security-severity": "5.5",
+            "second_check": "refuted"
+          }
+        },
+        {
+          "ruleId": "improper-authorization",
+          "level": "warning",
+          "message": {
+            "text": "Rollback SQL restores vulnerable advertisement RLS policy. A hospital administrator bypasses platform ad moderation, self-approves advertisements, and sets protected placement and review fields. Missing control: The WITH CHECK does not require the old pending status or constrain status, price, sort_order, starts_at, ends_at, and reviewed_by as security-fixes.sql:5-23 does. Fix: Remove the insecure rollback policy or make ads_update's WITH CHECK match the restrictive policy in security-fixes.sql:5-23."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "policies-backup.sql"
+                },
+                "region": {
+                  "startLine": 11
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "4b5df2dba914937e7b53fe70f6debdc1"
+          },
+          "properties": {
+            "severity": "medium",
+            "confidence": "high",
+            "security-severity": "5.5",
+            "second_check": "refuted"
+          }
+        },
+        {
+          "ruleId": "clickjacking",
+          "level": "warning",
+          "message": {
+            "text": "Application can be embedded in cross-origin frames (clickjacking). UI redress can induce an authenticated administrator to perform state-changing actions in their session; confirmation dialogs and required form input raise the interaction needed but do not cover every action. Missing control: No CSP frame-ancestors directive or X-Frame-Options response header is delivered by the page or repository configuration. Fix: Serve index.html with Content-Security-Policy: frame-ancestors 'none' (and X-Frame-Options: DENY) from the host in addition to the existing meta CSP."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "index.html"
+                },
+                "region": {
+                  "startLine": 8
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "4540ead3fdf4254ce59eca38aea950b6"
+          },
+          "properties": {
+            "severity": "medium",
+            "confidence": "medium",
+            "security-severity": "5.5",
+            "second_check": "confirmed"
+          }
+        },
+        {
+          "ruleId": "resource-exhaustion",
+          "level": "note",
+          "message": {
+            "text": "Unbounded doctor ID array in publicly callable doctors_queue_info RPC. An anonymous caller can force a single RPC call to run thousands of subqueries and return one row per supplied UUID, consuming database CPU and memory and enabling resource exhaustion of the shared project. Missing control: A bound on the size of p_doctor_ids (and on the number of returned rows) before the SECURITY DEFINER query runs. Fix: Reject arrays larger than a small fixed maximum (for example 200 identifiers) and/or limit the query result length in doctors_queue_info()."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "queue-notifications.sql"
+                },
+                "region": {
+                  "startLine": 301
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "64ac7474c1703f1f850c34ed7e6414f2"
+          },
+          "properties": {
+            "severity": "low",
+            "confidence": "high",
+            "security-severity": "3.0",
+            "second_check": "confirmed"
+          }
+        },
+        {
+          "ruleId": "race-condition",
+          "level": "note",
+          "message": {
+            "text": "Non-atomic pending-request check lets one hospital create multiple pending subscription requests. The documented one-pending-request rule is bypassed, allowing duplicate pending requests with the same receipt path and notification spam; if the owner approves more than one duplicate, the same payment can grant multiple subscription periods. Missing control: An atomic uniqueness guarantee for pending requests per hospital (for example a partial unique index on (hospital_id) WHERE status = 'pending', or a per-hospital advisory lock/row lock). Fix: Add a partial unique index on subscription_requests(hospital_id) WHERE status = 'pending' and handle unique_violation by raising REQUEST_PENDING, or lock the hospital row before the EXISTS check."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "subscription-requests.sql"
+                },
+                "region": {
+                  "startLine": 96
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "1ae928f1fb3b84060b542968d8d9b08d"
+          },
+          "properties": {
+            "severity": "low",
+            "confidence": "high",
+            "security-severity": "3.0",
+            "second_check": "confirmed"
+          }
+        },
+        {
+          "ruleId": "information-disclosure",
+          "level": "note",
+          "message": {
+            "text": "Subscription request existence and status leaked before authorization check. An authenticated user can probe sequential bigint IDs and learn whether another hospital's subscription request exists and whether it is pending, cancelling, approved, or rejected. Missing control: Authorization check before revealing existence/status, or a single indistinguishable error for missing, unauthorized, and non-pending requests. Fix: Check is_super_admin()/is_hospital_admin(v_req.hospital_id) immediately after reading the row and return the same REQUEST_NOT_FOUND error for nonexistent, unauthorized, and non-pending rows."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "subscription-requests.sql"
+                },
+                "region": {
+                  "startLine": 142
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "aedee279c2d99caecf8bc72b2b042b48"
+          },
+          "properties": {
+            "severity": "low",
+            "confidence": "high",
+            "security-severity": "3.0",
+            "second_check": "confirmed"
+          }
+        },
+        {
+          "ruleId": "line-protocol-injection",
+          "level": "note",
+          "message": {
+            "text": "Calendar line escaping leaves bare CR injection in ICS fields. Forged iCalendar properties or components can be injected into the downloaded appointment file, such as misleading descriptions, links, or reminders. Missing control: line() does not escape or reject a standalone carriage return. Fix: Escape every CR and LF for TEXT values using /[\\r\\n]/g and reject bare CR in the source fields."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "patient.js"
+                },
+                "region": {
+                  "startLine": 113
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "fd890d328e8b51d1e1124b6b6d689c62"
+          },
+          "properties": {
+            "severity": "low",
+            "confidence": "medium",
+            "security-severity": "3.0",
+            "second_check": "confirmed"
+          }
+        },
+        {
+          "ruleId": "path-traversal",
+          "level": "note",
+          "message": {
+            "text": "Prefix-only receipt path validation accepts traversal segments. If Supabase Storage resolves or stores '..' segments, a hospital admin could escape their own storage prefix and access or write into another hospital's payment-receipt folder. Missing control: Validation that receipt_path/object name contains only safe path segments with no '.', '..', empty, or encoded traversal components, and matches the '<hospital_id>/requests/<file>' layout. Fix: Normalize and validate both the RPC parameter and storage object name, rejecting any segment equal to '.' or '..', backslashes, encoded traversal, or paths not matching '<hospital_id>/requests/<single_file_name>'."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "subscription-requests.sql"
+                },
+                "region": {
+                  "startLine": 83
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "ca22639319bb54169bcfc188037d1819"
+          },
+          "properties": {
+            "severity": "low",
+            "confidence": "medium",
+            "security-severity": "3.0",
+            "second_check": "confirmed"
+          }
+        }
+      ]
+    }
+  ]
+}
