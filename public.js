@@ -2,6 +2,7 @@
 // القراءة تتم بصلاحية الزائر (anon) وتحكمها سياسات RLS في قاعدة البيانات.
 import { showMap, validCoords, openLink, directionsLink } from "./map.js";
 import { setTitle } from "./ui.js";
+import { SUPPORT_EMAIL, SUPPORT_PHONE } from "./config.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -53,7 +54,7 @@ function header(ctx) {
 const SKELETON = `<div class="skel" aria-busy="true" aria-label="جارٍ التحميل"><i class="h"></i><i></i><i></i><i></i></div>`;
 
 const FOOTER = `<footer class="foot">
-  <a href="privacy.html">سياسة الخصوصية</a> · <a href="terms.html">شروط الاستخدام</a>
+  <a href="#/support">الدعم والتواصل</a> · <a href="privacy.html">سياسة الخصوصية</a> · <a href="terms.html">شروط الاستخدام</a>
   <p><bdi dir="ltr">© 2026 TABEEB</bdi></p></footer>`;
 
 function shell(ctx, inner) {
@@ -237,8 +238,9 @@ const publicAds = (sb, extra) => {
   const now = new Date().toISOString();
   let q = sb
     .from("advertisements")
-    .select("id,title,body,image_url,kind,hospitals(name_ar,slug)")
+    .select("id,title,body,image_url,kind,hospitals!inner(name_ar,slug,status)")
     .eq("status", "approved")
+    .eq("hospitals.status", "active")
     .lte("starts_at", now)
     .gte("ends_at", now)
     .order("sort_order", { ascending: false })
@@ -737,4 +739,48 @@ export async function renderDoctor(ctx, id) {
   } catch {
     if (!stale()) fail(ctx);
   }
+}
+
+// =====================================================================
+// صفحة الدعم والتواصل (تعمل للزائر والمستخدم)
+// =====================================================================
+const MAIL_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 7l8.5 6 8.5-6"/></svg>`;
+const PHONE_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4h3l1.5 4-2 1.5a12 12 0 0 0 6.5 6.5l1.5-2 4 1.5v3a2 2 0 0 1-2.2 2A16 16 0 0 1 3.5 6.2 2 2 0 0 1 5.5 4Z"/></svg>`;
+const CHAT_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9l-5 3.5v-14.5Z"/><path d="M8.5 10h7M8.5 13h4.5"/></svg>`;
+
+export function renderSupport(ctx) {
+  setTitle("الدعم والتواصل");
+  const digits = String(SUPPORT_PHONE || "").replace(/\D/g, "");
+  const tel = digits ? "+" + digits : "";
+  const pretty = digits.length === 12
+    ? `+${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 9)} ${digits.slice(9)}`
+    : String(SUPPORT_PHONE || "");
+  shell(ctx, `
+    <section class="card suphead">
+      <h1>الدعم والتواصل</h1>
+      <p class="lead">نسعد بمساعدتك في أي استفسار عن الحجوزات أو الحساب أو المنشآت. تواصل معنا عبر الوسيلة الأنسب لك.</p>
+    </section>
+    <section class="card">
+      <h2>البريد الإلكتروني</h2>
+      <a class="suprow" href="mailto:${esc(SUPPORT_EMAIL)}?subject=${esc(encodeURIComponent("استفسار من تطبيق TABEEB"))}">
+        <span class="supic" aria-hidden="true">${MAIL_ICON}</span>
+        <span class="grow"><strong dir="ltr">${esc(SUPPORT_EMAIL)}</strong><small>للاستفسارات والاقتراحات وطلبات حذف الحساب</small></span>
+        <span class="supgo">إرسال</span>
+      </a>
+    </section>
+    <section class="card">
+      <h2>الهاتف والواتساب</h2>
+      <a class="suprow" href="tel:${esc(tel)}">
+        <span class="supic" aria-hidden="true">${PHONE_ICON}</span>
+        <span class="grow"><strong dir="ltr">${esc(pretty)}</strong><small>اتصال هاتفي مباشر</small></span>
+        <span class="supgo">اتصال</span>
+      </a>
+      <a class="suprow" href="https://wa.me/${esc(digits)}" target="_blank" rel="noopener">
+        <span class="supic wa" aria-hidden="true">${CHAT_ICON}</span>
+        <span class="grow"><strong>واتساب</strong><small>إرسال رسالة سريعة</small></span>
+        <span class="supgo">محادثة</span>
+      </a>
+    </section>
+    <p class="mut support-note">للاطلاع على كيفية تعاملنا مع بياناتك: <a href="privacy.html">سياسة الخصوصية</a>.</p>
+  `);
 }

@@ -4,6 +4,12 @@ import { setTitle } from "./ui.js";
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const hhmm = (t) => String(t || "").slice(0, 5);
+
+// أيقونات الحالة: SVG بنفس سماكة الخط بدل إيموجي في العناوين
+const IC = (d) => `<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const IC_CLOCK = IC('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>');
+const IC_CHECK = IC('<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.4 9"/>');
+const IC_WARN = IC('<path d="M12 4.5l8 14H4z"/><path d="M12 10v4"/><path d="M12 16.6h.01"/>');
 const PATIENT_FK = "profiles!appointments_patient_id_fkey(full_name)";
 const LIVE = { on_duty: "مناوب الآن", off_duty: "خارج الدوام", unavailable: "غير متاح" };
 
@@ -100,7 +106,7 @@ async function startScan(container, onText) {
 // وحدة الاستقبال (تُستخدم في لوحة الموظف وفي تبويب مدير المنشأة)
 // =====================================================================
 export function mountReception(ctx, box, h) {
-  const { sb } = ctx;
+  const { sb, profile } = ctx;
   let sub = "checkin";
   let stopScan = null;
   let busy = false;
@@ -118,7 +124,7 @@ export function mountReception(ctx, box, h) {
   }
 
   function frame() {
-    box.innerHTML = `<div class="tabbar sub">${SUBS.map(([k, l]) => `<button type="button" class="tb ${k === sub ? "on" : ""}" data-sub="${k}">${l}</button>`).join("")}</div><div id="rc"></div>`;
+    box.innerHTML = `<div class="tabbar sub">${SUBS.map(([k, l]) => `<button type="button" class="tb ${k === sub ? "on" : ""}" data-sub="${k}" aria-pressed="${k === sub}">${l}</button>`).join("")}</div><div id="rc"></div>`;
     box.querySelectorAll("[data-sub]").forEach((b) =>
       b.addEventListener("click", () => {
         if (stopScan) {
@@ -160,13 +166,13 @@ export function mountReception(ctx, box, h) {
       p_checked_in_at: null,
     });
     busy = false;
-    if (error && String(error.message || "").includes("Failed to fetch")) {
+    if (error && (!navigator.onLine || String(error.message || "").includes("Failed to fetch"))) {
       // لا يوجد إنترنت الآن: نحفظ محلياً ونعتمد على المزامنة التلقائية لاحقاً (لا تأكيد حجز جديد هنا، فقط تسجيل حضور حجز قائم)
       await queueCheckin({
         client_op_id: op, token: args.token ?? null, booking_number: args.booking ?? null,
-        queued_at: new Date().toISOString(), status: "pending",
+        user_id: profile?.id ?? null, queued_at: new Date().toISOString(), status: "pending",
       });
-      res.innerHTML = `<div class="card note"><h2>⏳ تم الحفظ محلياً</h2>
+      res.innerHTML = `<div class="card note"><h2 class="ih">${IC_CLOCK}تم الحفظ محلياً</h2>
         <p>أنت غير متصل بالإنترنت الآن. سيُسجَّل حضور هذا المريض تلقائياً عند عودة الاتصال.</p></div>`;
       renderQueueBadge();
       return true;
@@ -180,7 +186,7 @@ export function mountReception(ctx, box, h) {
       .select(`appointment_time,doctors(full_name),${PATIENT_FK}`)
       .eq("id", data.appointment_id).single();
     res.innerHTML = `<div class="card goodc">
-      <h2>${data.already_checked_in ? "سُجّل حضوره سابقاً" : "✅ تم تسجيل الحضور"}</h2>
+      <h2 class="ih">${IC_CHECK}${data.already_checked_in ? "سُجّل حضوره سابقاً" : "تم تسجيل الحضور"}</h2>
       <p class="big">رقم الدور: ${esc(data.ticket_number)}</p>
       <p>${esc(a?.profiles?.full_name || "")}</p>
       <p class="mut">${esc(a?.doctors?.full_name || "")} · ${hhmm(a?.appointment_time)} · <span dir="ltr">${esc(data.booking_number)}</span></p>
@@ -199,7 +205,7 @@ export function mountReception(ctx, box, h) {
       return;
     }
     el.innerHTML = `<div class="banner">
-      ${pending ? `⏳ ${pending} عملية حضور بانتظار المزامنة` : ""}${failed ? ` · ⚠ ${failed} فشلت مزامنتها` : ""}
+      ${pending ? `<span class="bicon">${IC_CLOCK}${pending} عملية حضور بانتظار المزامنة</span>` : ""}${failed ? `<span class="bicon">${IC_WARN}${failed} فشلت مزامنتها</span>` : ""}
       <button class="ghost sm" id="syncnow" type="button">مزامنة الآن</button></div>`;
     el.querySelector("#syncnow").addEventListener("click", async () => {
       const n = await flushQueue(sb);
@@ -416,7 +422,7 @@ export async function renderReceptionPanel(ctx, profile) {
   setTitle(h.name_ar);
   app.innerHTML = head(h.name_ar) + `<main class="wrap" id="rbox"></main>`;
   out();
-  mountReception({ sb }, app.querySelector("#rbox"), h);
+  mountReception({ sb, profile }, app.querySelector("#rbox"), h);
 }
 
 // =====================================================================

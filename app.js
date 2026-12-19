@@ -2,8 +2,8 @@
 // الحماية الحقيقية في قاعدة البيانات (RLS). هذا الملف يتحكم في العرض فقط.
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
-import { renderHome, renderSearch, renderHospital, renderDoctor, renderNotFound } from "./public.js";
-import { flushQueue } from "./idb.js";
+import { renderHome, renderSearch, renderHospital, renderDoctor, renderSupport, renderNotFound } from "./public.js";
+import { flushQueue, cacheClear, queueClear } from "./idb.js";
 import { setTitle } from "./ui.js";
 
 // لوحات الأدوار تُحمَّل عند الحاجة فقط، فيصل زائر الدليل العام أسرع (أقل كود يُحمَّل عند أول فتح)
@@ -273,12 +273,14 @@ function viewRegister() {
     if (facility) {
       const raw = (v.id || "").trim();
       if (!isEmail(raw)) return setMsg("أدخل بريداً إلكترونياً صحيحاً (إلزامي لتسجيل منشأة طبية).");
+      if (raw.toLowerCase().endsWith("@phone.tabeeb.app")) return setMsg("هذا النطاق محجوز للنظام، استخدم بريدك الإلكتروني الحقيقي.");
       if ((v.fname || "").trim().length < 2) return setMsg("اكتب اسم المنشأة.");
       email = raw.toLowerCase();
       phone = v.phone ? normalizePhone(v.phone) : null;
     } else {
       email = identifierToEmail(v.id || "");
       if (!email) return setMsg("أدخل رقم هاتف صحيحاً أو بريداً إلكترونياً صحيحاً.");
+      if (v.id.includes("@") && email.endsWith("@phone.tabeeb.app")) return setMsg("هذا النطاق محجوز للنظام، استخدم بريدك الإلكتروني الحقيقي.");
       phone = v.id.includes("@") ? (v.phone ? normalizePhone(v.phone) : null) : normalizePhone(v.id);
     }
 
@@ -326,7 +328,7 @@ function viewFacilityPending(name, typeLabel) {
   <main class="auth">
     <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
     <div class="card">
-      <h1>✅ تم استلام طلبك</h1>
+      <h1 class="ih"><svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.4 9"/></svg>تم استلام طلبك</h1>
       <p>طلب تسجيل ${esc(typeLabel)} <b>${esc(name)}</b> قيد المراجعة الآن من إدارة المنصة.</p>
       <p class="mut">سيصلك إشعار فور اعتماده، وتتحول لوحتك تلقائياً إلى لوحة إدارة المنشأة.</p>
       <button class="btn" id="cont" type="button">متابعة إلى حسابي</button>
@@ -495,8 +497,23 @@ async function route() {
   if (seg === "hospitals" && arg) return renderHospital(ctx, decodeURIComponent(arg));
   if (seg === "doctors" && arg) return renderDoctor(ctx, arg);
   if (seg === "search") return renderSearch(ctx);
+  if (seg === "support") return renderSupport(ctx);
   if (!hash) return renderHome(ctx);
   return renderNotFound(ctx);
+}
+
+// عند أي خروج من الحساب (زر خروج، انتهاء الجلسة، تعطيل الحساب): نمسح البيانات المحلية
+// ونلغي اشتراك إشعارات هذا المتصفح حتى لا يستلم مستخدم آخر على نفس الجهاز إشعارات الحساب السابق.
+async function cleanupLocalState() {
+  try { await cacheClear(); } catch {}
+  try { await queueClear(); } catch {}
+  try {
+    if ("serviceWorker" in navigator && "PushManager" in window && Notification.permission === "granted") {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) await sub.unsubscribe();
+    }
+  } catch {}
 }
 
 window.addEventListener("hashchange", route);
@@ -506,6 +523,7 @@ sb.auth.onAuthStateChange((event) => {
     viewResetPassword();
     return;
   }
+  if (event === "SIGNED_OUT") cleanupLocalState();
   if (event === "SIGNED_IN" || event === "SIGNED_OUT") route();
 });
 route();

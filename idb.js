@@ -54,6 +54,10 @@ export async function cacheClear() {
   return tx("cache", "readwrite", (s) => s.clear());
 }
 
+export async function queueClear() {
+  return tx("queue", "readwrite", (s) => s.clear());
+}
+
 // ---------------- طابور حضور دون إنترنت ----------------
 // عنصر الطابور: { client_op_id, token|booking_number, queued_at (ISO), status: 'pending'|'failed', error? }
 export async function queueCheckin(item) {
@@ -79,9 +83,20 @@ export async function markQueueFailed(id, message) {
 
 // يُستدعى عند فتح التطبيق وعند عودة الاتصال، من أي شاشة
 export async function flushQueue(sb) {
+  const { data: sess } = await sb.auth.getSession();
+  const uid = sess?.session?.user?.id;
+  if (!uid) return 0; // لا جلسة: لا نعيد تشغيل أي عملية
   const items = await listQueue();
   let synced = 0;
+  const MAX_AGE = 24 * 60 * 60 * 1000; // 24 ساعة
   for (const item of items) {
+    // عنصر من جلسة أخرى (أو مستخدم آخر على نفس الجهاز) لا يُعاد تشغيله أبداً
+    if (item.user_id !== uid) continue;
+    // صلاحية قصيرة للتوكن المحفوظ
+    if (Date.now() - new Date(item.queued_at).getTime() > MAX_AGE) {
+      await markQueueFailed(item.client_op_id, "انتهت صلاحية العملية المحفوظة");
+      continue;
+    }
     const { data, error } = await sb.rpc("check_in", {
       p_token: item.token ?? null,
       p_booking_number: item.booking_number ?? null,

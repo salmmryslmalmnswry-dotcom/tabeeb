@@ -110,7 +110,7 @@ function icsFile({ uid, date, time, minutes, title, location, description }) {
   const end = new Date(start.getTime() + (Number(minutes) || 20) * 60000);
   const stamp = (dt) =>
     `${dt.getFullYear()}${pad(dt.getMonth() + 1)}${pad(dt.getDate())}T${pad(dt.getHours())}${pad(dt.getMinutes())}00`;
-  const line = (k, v) => `${k}:${String(v).replace(/[\\;,]/g, (c) => "\\" + c).replace(/\r?\n/g, "\\n")}`;
+  const line = (k, v) => `${k}:${String(v).replace(/[\\;,]/g, (c) => "\\" + c).replace(/\r\n|\r|\n/g, "\\n")}`;
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -259,6 +259,16 @@ export async function renderBook(ctx, doctorId, oldId) {
       if (t.id === "confirm") {
         t.disabled = true;
         const msg = box.querySelector("#bmsg");
+        if (oldId) {
+          // نتأكد أن الحجز القديم يخص هذا المريض قبل إعادة جدولته (الخادم يجب أن يتحقق أيضاً)
+          const { data: own } = await sb.from("appointments").select("id").eq("id", oldId).eq("patient_id", profile.id).maybeSingle();
+          if (stale()) return;
+          if (!own) {
+            t.disabled = false;
+            msg.textContent = "الحجز القديم غير موجود في حسابك.";
+            return;
+          }
+        }
         const { data, error: er } = oldId
           ? await sb.rpc("reschedule_appointment", { p_appointment_id: oldId, p_shift_id: sel.shift, p_time: sel.time })
           : await sb.rpc("book_appointment", { p_shift_id: sel.shift, p_time: sel.time });
