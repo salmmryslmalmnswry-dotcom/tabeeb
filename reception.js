@@ -220,10 +220,17 @@ export function mountReception(ctx, box, h) {
       <section class="card"><h2>مسح رمز QR</h2>
         <div id="cam"></div>
         <button class="btn" id="scan" type="button">فتح الكاميرا</button></section>
-      <section class="card"><h2>تسجيل يدوي</h2>
+      <section class="card"><h2>تسجيل يدوي أو بقارئ الباركود</h2>
         <form id="mf" novalidate>
-          <label>رقم الحجز<input name="bn" dir="ltr" placeholder="TB-100001" autocapitalize="characters" autocomplete="off"></label>
-          <button class="btn" type="submit">تسجيل الحضور</button></form></section>
+          <label>رقم الحجز أو محتوى رمز QR
+            <input name="bn" dir="ltr" placeholder="TB-100001" autocapitalize="characters" autocomplete="off" autofocus></label>
+          <button class="btn" type="submit">تسجيل الحضور</button></form>
+        <p class="mut">يعمل مع قارئ الباركود/QR الذي يكتب النص ككيبورد (USB أو Bluetooth): اضغط في الحقل ثم امسح رمز المريض.</p>
+        <label class="btn alt wide" style="cursor:pointer">رفع صورة رمز QR
+          <input id="qrimg" type="file" accept="image/*" hidden></label></section>
+      <section class="card" id="today"><h2>مواعيد اليوم</h2>
+        <input id="tsearch" placeholder="ابحث باسم المريض أو رقم الحجز" autocomplete="off">
+        <div id="tlist"><p class="loading">جارٍ التحميل…</p></div></section>
       <div id="cres"></div>`;
     renderQueueBadge();
     const res = rc.querySelector("#cres");
@@ -259,11 +266,93 @@ export function mountReception(ctx, box, h) {
       scanBtn.disabled = false;
     });
 
-    rc.querySelector("#mf").addEventListener("submit", async (e) => {
+    // يقبل رقم الحجز أو النص الكامل لرمز QR (من كاميرا أو قارئ USB أو صورة)
+    const parseCode = (raw) => {
+      const v = String(raw || "").trim();
+      const m = /^TABEEB:([0-9a-f]{48})$/i.exec(v);
+      if (m) return { token: m[1].toLowerCase() };
+      if (v.length >= 3) return { booking: v.toUpperCase() };
+      return null;
+    };
+
+    // قائمة مواعيد اليوم: أسرع طريقة على الكمبيوتر (زر حضور بلا كاميرا ولا باركود)
+    let todayRows = [];
+    const drawToday = (q = "") => {
+      const list = rc.querySelector("#tlist");
+      if (!list) return;
+      const v = q.trim().toLowerCase();
+      const rows = todayRows.filter((a) => !v ||
+        String(a.booking_number || "").toLowerCase().includes(v) ||
+        String(a.profiles?.full_name || "").toLowerCase().includes(v));
+      list.innerHTML = rows.length
+        ? rows.map((a) => `<div class="rowx"><span><b>${esc(a.profiles?.full_name || "مريض")}</b>
+            <small class="mut" dir="ltr">${esc(a.booking_number)}</small>
+            <small class="mut"> ${hhmm(a.appointment_time)} · ${esc(a.doctors?.full_name || "")}</small></span>
+            ${a.status === "checked_in" ? `<span class="badge ok">حضر</span>` : `<button class="btn sm" data-ci="${esc(a.booking_number)}" type="button">حضور</button>`}</div>`).join("")
+        : `<p class="mut">${todayRows.length ? "لا نتيجة للبحث." : "لا توجد مواعيد مؤكدة اليوم."}</p>`;
+      list.querySelectorAll("[data-ci]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          const ok = await doCheckin({ booking: b.dataset.ci }, res);
+          if (!ok) b.disabled = false;
+          loadToday();
+        })
+      );
+    };
+    const loadToday = async () => {
+      const { today } = await now();
+      const { data, error } = await sb
+        .from("appointments")
+        .select(`id,booking_number,appointment_time,status,${PATIENT_FK},doctors(full_name)`)
+        .eq("hospital_id", h.id).eq("appointment_date", today)
+        .in("status", ["confirmed", "checked_in"])
+        .order("appointment_time");
+      if (!rc.isConnected) return;
+      if (error) {
+        rc.querySelector("#tlist").innerHTML = `<p class="mut">تعذر تحميل مواعيد اليوم.</p>`;
+        return;
+      }
+      todayRows = data || [];
+      drawToday(rc.querySelector("#tsearch")?.value || "");
+    };
+    rc.querySelector("#tsearch").addEventListener("input", (e) => drawToday(e.target.value));
+    loadToday();
+
+    const mf = rc.querySelector("#mf");
+    mf.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const bn = String(new FormData(e.target).get("bn") || "").trim();
-      if (!bn) return toast("أدخل رقم الحجز.", false);
-      await doCheckin({ booking: bn }, res);
+      const args = parseCode(new FormData(e.target).get("bn"));
+      if (!args) return toast("أدخل رقم الحجز أو امسح رمز QR.", false);
+      await doCheckin(args, res);
+      mf.querySelector("input[name=bn]").value = "";
+      mf.querySelector("input[name=bn]").focus();
+    });
+
+    rc.querySelector("#qrimg").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      res.innerHTML = `<p class="loading">جارٍ قراءة الرمز من الصورة…</p>`;
+      try {
+        await loadScript("https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js");
+        const tmp = document.createElement("div");
+        tmp.id = "qrfile-" + Date.now();
+        tmp.style.display = "none";
+        rc.appendChild(tmp);
+        const scanner = new window.Html5Qrcode(tmp.id);
+        const text = await scanner.scanFile(file, false);
+        try { await scanner.clear(); } catch {}
+        tmp.remove();
+        const args = parseCode(text);
+        if (!args) {
+          res.innerHTML = `<div class="card badc"><h2>رمز غير صالح</h2><p>هذه الصورة لا تحتوي رمز حجز من TABEEB.</p></div>`;
+          return;
+        }
+        await doCheckin(args, res);
+      } catch {
+        res.innerHTML = "";
+        toast("تعذر قراءة الرمز من الصورة. جرّب صورة أوضح أو التسجيل اليدوي.", false);
+      }
     });
   }
 
