@@ -113,7 +113,7 @@ export async function renderHospitalAdmin(ctx, profile) {
     return;
   }
 
-  const { data: h0, error: he } = await sb.from("hospitals").select("*").eq("id", st[0].hospital_id).single();
+  const { data: h0, error: he } = await sb.from("hospitals").select("id,slug,name_ar,description,address,phone,logo_url,lat,lng,working_hours,cancel_policy_hours,status").eq("id", st[0].hospital_id).single();
   if (stale()) return;
   if (h0) setTitle(h0.name_ar);
   if (he || !h0) {
@@ -336,9 +336,9 @@ export async function renderHospitalAdmin(ctx, profile) {
     const from = iso(new Date());
     const to = iso(addDays(14));
     const [a, b, c] = await Promise.all([
-      sb.from("doctor_schedules").select("*").eq("doctor_id", id).order("weekday").order("start_time"),
-      sb.from("doctor_shifts").select("*").eq("doctor_id", id).gte("shift_date", from).lte("shift_date", to).order("shift_date").order("start_time"),
-      sb.from("doctor_leaves").select("*").eq("doctor_id", id).gte("end_date", from).order("start_date"),
+      sb.from("doctor_schedules").select("id,weekday,shift_type,start_time,end_time,max_patients").eq("doctor_id", id).order("weekday").order("start_time"),
+      sb.from("doctor_shifts").select("id,shift_date,shift_type,start_time,end_time,booked_count,max_patients,is_absent,is_closed,substitute_doctor_id").eq("doctor_id", id).gte("shift_date", from).lte("shift_date", to).order("shift_date").order("start_time"),
+      sb.from("doctor_leaves").select("id,start_date,end_date,reason").eq("doctor_id", id).gte("end_date", from).order("start_date"),
     ]);
     if (!ok() || id !== doctorId) return;
     if (a.error || b.error || c.error) {
@@ -526,7 +526,7 @@ export async function renderHospitalAdmin(ctx, profile) {
   async function ads(box, ok) {
     const KIND = { announcement: "إعلان", offer: "عرض طبي", new_doctor: "طبيب جديد", new_department: "قسم جديد", news: "خبر" };
     const AST = { pending: ["قيد المراجعة", "warn"], approved: ["معتمد", "ok"], rejected: ["مرفوض", "off"] };
-    const { data, error } = await sb.from("advertisements").select("*").eq("hospital_id", h.id).order("created_at", { ascending: false });
+    const { data, error } = await sb.from("advertisements").select("id,title,kind,status,body,review_note,ends_at,created_at").eq("hospital_id", h.id).order("created_at", { ascending: false });
     if (error) throw error;
     if (!ok()) return;
     box.innerHTML = `

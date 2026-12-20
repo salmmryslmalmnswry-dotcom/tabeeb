@@ -87,7 +87,7 @@ let recoveryMode = false; // true أثناء معالجة رابط استعاد�
 function viewForgot() {
   app.innerHTML = `
   <main class="auth">
-    <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
+    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
     <form id="ff" class="card" novalidate>
       <h1>استعادة كلمة المرور</h1>
       <p class="mut">تعمل الاستعادة حالياً للحسابات المسجّلة ببريد إلكتروني فقط. حسابات الهاتف لا تملك بريداً حقيقياً يصلها رابط، فتواصل مع الدعم لإعادة تعيينها يدوياً.</p>
@@ -130,7 +130,7 @@ function viewForgot() {
 function viewResetPassword() {
   app.innerHTML = `
   <main class="auth">
-    <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
+    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
     <form id="rf" class="card" novalidate>
       <h1>تعيين كلمة مرور جديدة</h1>
       <label>كلمة المرور الجديدة
@@ -173,7 +173,7 @@ function viewAuth(mode) {
   flash = "";
   app.innerHTML = `
   <main class="auth">
-    <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
+    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
     <form id="f" class="card" novalidate>
       <h1>تسجيل الدخول</h1>
       <label>رقم الهاتف أو البريد الإلكتروني
@@ -216,7 +216,7 @@ function viewRegister() {
   const facility = regKind === "facility";
   app.innerHTML = `
   <main class="auth">
-    <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
+    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
     <div class="tabs" id="rk">
       <button type="button" class="tab ${!facility ? "on" : ""}" data-k="patient">مريض</button>
       <button type="button" class="tab ${facility ? "on" : ""}" data-k="facility">منشأة طبية</button>
@@ -326,7 +326,7 @@ function viewRegister() {
 function viewFacilityPending(name, typeLabel) {
   app.innerHTML = `
   <main class="auth">
-    <img class="hero" src="logo.jpg" alt="TABEEB طبيب">
+    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
     <div class="card">
       <h1 class="ih"><svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.4 9"/></svg>تم استلام طلبك</h1>
       <p>طلب تسجيل ${esc(typeLabel)} <b>${esc(name)}</b> قيد المراجعة الآن من إدارة المنصة.</p>

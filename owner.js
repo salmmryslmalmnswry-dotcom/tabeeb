@@ -234,7 +234,7 @@ export async function renderOwnerPanel(ctx, profile) {
 
   // ================================================================ الباقات
   async function plans(box, ok) {
-    const { data, error } = await sb.from("subscription_plans").select("*").order("price_monthly");
+    const { data, error } = await sb.from("subscription_plans").select("id,code,name_ar,price_monthly,price_yearly,max_doctors,max_branches,max_staff,trial_days,is_active,features").order("price_monthly");
     if (error) throw error;
     if (!ok()) return;
     box.innerHTML = `<button class="btn" id="addp" type="button">+ باقة جديدة</button>
@@ -415,7 +415,7 @@ export async function renderOwnerPanel(ctx, profile) {
 
   // ================================================================ التخصصات
   async function specs(box, ok) {
-    const { data, error } = await sb.from("specialties").select("*").order("sort_order");
+    const { data, error } = await sb.from("specialties").select("id,name_ar,slug,is_active,sort_order").order("sort_order");
     if (error) throw error;
     if (!ok()) return;
     box.innerHTML = `

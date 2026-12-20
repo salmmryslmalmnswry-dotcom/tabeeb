@@ -101,7 +101,7 @@ function notFound(ctx, what) {
 const avatar = (url, name, cls = "") => {
   const u = safeUrl(url);
   return u
-    ? `<img class="av ${cls}" src="${esc(u)}" alt="" loading="lazy">`
+    ? `<img class="av ${cls}" src="${esc(u)}" alt="" loading="lazy" decoding="async">`
     : `<div class="av ${cls}">${esc(String(name || "؟").trim().charAt(0))}</div>`;
 };
 
@@ -254,7 +254,7 @@ function adCard(a) {
   const img = safeUrl(a.image_url);
   const h = a.hospitals;
   return `<article class="ad">
-    ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}
+    ${img ? `<img src="${esc(img)}" alt="" loading="lazy" decoding="async">` : ""}
     <span class="pill">${esc(KIND[a.kind] || "إعلان")}</span>
     <strong>${esc(a.title)}</strong>
     ${a.body ? `<p>${esc(a.body)}</p>` : ""}
