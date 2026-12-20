@@ -614,6 +614,10 @@ export async function renderPatient(ctx, profile) {
       const { error } = await sb.from("profiles").update({ full_name: name, phone }).eq("id", profile.id);
       if (error) return (pmsg.textContent = "تعذر الحفظ. حاول مرة أخرى.");
       profile = { ...profile, full_name: name, phone };
+      // إن أضاف المريض رقم جواله الآن، نربط حجوزاته السابقة المسجلة بالاسم والجوال
+      sb.rpc("claim_guest_appointments")
+        .then(({ data }) => data && toast(`تم ربط ${data} حجز بحسابك`))
+        .catch(() => {});
       pmsg.textContent = "";
       toast("تم الحفظ");
     });

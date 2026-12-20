@@ -387,6 +387,10 @@ function viewPanel(p) {
     save.disabled = false;
     pmsg.className = error ? "msg" : "msg ok";
     pmsg.textContent = error ? "تعذر الحفظ. حاول مرة أخرى." : "تم الحفظ.";
+    if (!error) {
+      // إن أضاف المستخدم رقم جواله، نربط أي حجوزات سابقة مسجلة بالاسم والجوال
+      sb.rpc("claim_guest_appointments").catch(() => {});
+    }
   });
 }
 
