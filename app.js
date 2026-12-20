@@ -524,6 +524,12 @@ sb.auth.onAuthStateChange((event) => {
     return;
   }
   if (event === "SIGNED_OUT") cleanupLocalState();
+  if (event === "SIGNED_IN") {
+    // ربط حجوزات «الزائر» التي سجّلها الاستقبال بالاسم والجوال بحساب المريض عند أول دخول
+    sb.rpc("claim_guest_appointments")
+      .then(({ data }) => data && toastGlobal(`تم ربط ${data} حجز بحسابك`))
+      .catch(() => {});
+  }
   if (event === "SIGNED_IN" || event === "SIGNED_OUT") route();
 });
 route();

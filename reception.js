@@ -231,6 +231,19 @@ export function mountReception(ctx, box, h) {
       <section class="card" id="today"><h2>مواعيد اليوم</h2>
         <input id="tsearch" placeholder="ابحث باسم المريض أو رقم الحجز" autocomplete="off">
         <div id="tlist"><p class="loading">جارٍ التحميل…</p></div></section>
+      <section class="card"><h2>حجز مباشر لمريض (بلا حساب)</h2>
+        <form id="wf" novalidate>
+          <label>اسم المريض الكامل<input name="name" autocomplete="name" required></label>
+          <label>رقم الجوال<input name="phone" dir="ltr" inputmode="tel" autocomplete="tel" required></label>
+          <label>الطبيب<select name="doc" id="wdoc" required></select></label>
+          <label>النوبة اليوم<select name="shift" id="wshift" required></select></label>
+          <label>الوقت<input name="time" id="wtime" type="time"></label>
+          <div class="row2">
+            <button class="btn" type="submit">حجز فقط</button>
+            <button class="btn alt" type="button" id="wcheckin">حجز + تسجيل حضور</button>
+          </div>
+        </form>
+        <div id="wres"></div></section>
       <div id="cres"></div>`;
     renderQueueBadge();
     const res = rc.querySelector("#cres");
@@ -317,6 +330,71 @@ export function mountReception(ctx, box, h) {
     };
     rc.querySelector("#tsearch").addEventListener("input", (e) => drawToday(e.target.value));
     loadToday();
+
+    // ---------- حجز مباشر لمريض لا يملك حساباً (اسم + جوال) ----------
+    const wf = rc.querySelector("#wf");
+    const wdoc = rc.querySelector("#wdoc");
+    const wshift = rc.querySelector("#wshift");
+    const wtime = rc.querySelector("#wtime");
+    const wres = rc.querySelector("#wres");
+    const loadShifts = async () => {
+      wshift.innerHTML = `<option value="">جارٍ التحميل…</option>`;
+      if (!wdoc.value) return;
+      const { today } = await now();
+      const { data: sh } = await sb.from("doctor_shifts")
+        .select("id,shift_type,start_time,end_time,booked_count,max_patients,is_closed,is_absent")
+        .eq("hospital_id", h.id).eq("doctor_id", wdoc.value).eq("shift_date", today)
+        .order("start_time");
+      const open = (sh || []).filter((x) => !x.is_closed && !x.is_absent && x.booked_count < x.max_patients);
+      wshift.innerHTML = open.length
+        ? open.map((x) => `<option value="${esc(x.id)}">${SHIFT[x.shift_type] || ""} ${hhmm(x.start_time)}-${hhmm(x.end_time)} · ${x.booked_count}/${x.max_patients}</option>`).join("")
+        : `<option value="">لا توجد نوبات متاحة اليوم</option>`;
+      if (open[0]) wtime.value = hhmm(open[0].start_time);
+    };
+    (async () => {
+      const { data: docs } = await sb.from("doctors").select("id,full_name")
+        .eq("hospital_id", h.id).eq("is_active", true).order("full_name");
+      wdoc.innerHTML = (docs || []).map((d) => `<option value="${esc(d.id)}">${esc(d.full_name)}</option>`).join("")
+        || `<option value="">لا يوجد أطباء</option>`;
+      wdoc.addEventListener("change", loadShifts);
+      await loadShifts();
+    })();
+
+    const submitWalkin = async (alsoCheckin) => {
+      const name = String(wf.elements.name.value || "").trim();
+      const phone = String(wf.elements.phone.value || "").trim();
+      if (name.length < 2 || !phone) return toast("أدخل اسم المريض ورقم الجوال.", false);
+      if (!wdoc.value || !wshift.value) return toast("اختر الطبيب والنوبة.", false);
+      const btn = alsoCheckin ? rc.querySelector("#wcheckin") : wf.querySelector("[type=submit]");
+      btn.disabled = true;
+      try {
+        const { data, error } = await sb.rpc("create_walkin_booking", {
+          p_hospital_id: h.id, p_doctor_id: wdoc.value, p_shift_id: wshift.value,
+          p_time: wtime.value || null, p_name: name, p_phone: phone,
+        });
+        if (error) throw error;
+        let msg = `<div class="card goodc"><h2>تم الحجز</h2>
+          <p>رقم الحجز: <b dir="ltr">${esc(data.booking_number)}</b></p>`;
+        msg += data.linked_patient
+          ? `<p class="mut">رقم الجوال مرتبط بحساب مريض موجود، سيظهر الحجز في حسابه.</p>`
+          : `<p class="mut">سيظهر الحجز تلقائياً عندما ينشئ المريض حساباً بنفس رقم الجوال.</p>`;
+        if (alsoCheckin) {
+          const c = await sb.rpc("check_in_guest", { p_booking_number: data.booking_number });
+          if (c.error) msg += `<p class="mut">تم الحجز، لكن تعذر تسجيل الحضور: ${esc(errMsg(c.error))}</p>`;
+          else msg += `<p class="big">رقم الدور: ${esc(c.data.ticket_number)}</p><p class="mut">المنتظرون قبله: ${esc(c.data.ahead)}</p>`;
+        }
+        wres.innerHTML = msg + `</div>`;
+        wf.reset();
+        await loadShifts();
+        loadToday();
+      } catch (e) {
+        wres.innerHTML = `<div class="card badc"><p>${esc(errMsg(e))}</p></div>`;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    wf.addEventListener("submit", (e) => { e.preventDefault(); submitWalkin(false); });
+    rc.querySelector("#wcheckin").addEventListener("click", () => submitWalkin(true));
 
     const mf = rc.querySelector("#mf");
     mf.addEventListener("submit", async (e) => {
