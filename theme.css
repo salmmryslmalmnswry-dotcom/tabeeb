@@ -361,3 +361,31 @@ button .ico { flex: none; }
   padding: 7px 12px; border-radius: 10px; font-size: .82rem; font-weight: 600;
 }
 .top.ptop .out-btn svg { flex: none; }
+
+/* ===== سطح المكتب: صفحات الدخول/التسجيل بتصميم عمودين ===== */
+@media (min-width: 900px) {
+  .auth {
+    max-width: 1080px; min-height: 100vh; margin: 0 auto;
+    display: grid; grid-template-columns: 1.05fr .95fr;
+    align-content: center; align-items: center;
+    column-gap: 64px; row-gap: 14px; padding: 48px 32px;
+  }
+  .auth .hero {
+    grid-column: 1; grid-row: 1 / span 2; align-self: center;
+    width: 100%; max-width: 520px; margin: 0; border-radius: 28px;
+    box-shadow: 0 24px 64px rgba(15, 42, 61, .16);
+  }
+  .auth .tabs {
+    grid-column: 2; grid-row: 1; width: 100%; max-width: 440px;
+    justify-self: center; margin: 0;
+  }
+  .auth .card {
+    grid-column: 2; grid-row: 1 / span 2; justify-self: center;
+    width: 100%; max-width: 440px; margin: 0; padding: 34px 32px;
+    box-shadow: 0 18px 48px rgba(15, 42, 61, .10);
+  }
+  .auth .tabs ~ .card { grid-row: 2; }
+  .auth .card h1 { font-size: 1.45rem; margin-bottom: 18px; }
+  .auth input { min-height: 50px; font-size: 1rem; }
+  .auth .btn { min-height: 50px; font-size: 1rem; }
+}
