@@ -56,8 +56,8 @@ export async function renderOwnerPanel(ctx, profile) {
   function draw() {
     setTitle("لوحة المالك");
     app.innerHTML = `
-    <header class="top"><div><span class="brand">TABEEB | طبيب</span><small>مالك المنصة · ${esc(profile.full_name)}</small></div>
-      <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav></header>
+    <header class="top ptop"><div class="who"><span class="brand">TABEEB | طبيب</span><small class="who-name">مالك المنصة · ${esc(profile.full_name)}</small></div>
+      <nav><button class="ghost out-btn" id="out" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg> خروج</button></nav></header>
     <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}" aria-pressed="${k === tab}">${l}</button>`).join("")}</div>
     <main class="wrap" id="tabc"></main>`;
     app.querySelector("#out").addEventListener("click", logout);

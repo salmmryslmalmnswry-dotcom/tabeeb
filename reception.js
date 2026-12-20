@@ -405,8 +405,8 @@ export async function renderReceptionPanel(ctx, profile) {
     .from("hospital_staff").select("hospital_id")
     .eq("user_id", profile.id).eq("is_active", true).limit(1);
   if (stale()) return;
-  const head = (name) => `<header class="top"><div><span class="brand">${esc(name || "TABEEB | طبيب")}</span>
-    <small>موظف استقبال · ${esc(profile.full_name)}</small></div><button class="ghost" id="out" type="button">خروج</button></header>`;
+  const head = (name) => `<header class="top ptop"><div class="who"><span class="brand">${esc(name || "TABEEB | طبيب")}</span>
+    <small class="who-name">موظف استقبال · ${esc(profile.full_name)}</small></div><nav><button class="ghost out-btn" id="out" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg> خروج</button></nav></header>`;
   const out = () => app.querySelector("#out")?.addEventListener("click", logout);
 
   if (!st || !st.length) {

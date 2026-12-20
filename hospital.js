@@ -106,8 +106,8 @@ export async function renderHospitalAdmin(ctx, profile) {
   if (stale()) return;
 
   if (!st || !st.length) {
-    app.innerHTML = `<header class="top"><span class="brand">TABEEB | طبيب</span>
-      <button class="ghost" id="out" type="button">خروج</button></header>
+    app.innerHTML = `<header class="top ptop"><div class="who"><span class="brand">TABEEB | طبيب</span></div>
+      <nav><button class="ghost out-btn" id="out" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg> خروج</button></nav></header>
       <main class="wrap"><div class="card empty"><p>حسابك غير مرتبط بمنشأة بعد. تواصل مع مالك المنصة.</p></div></main>`;
     app.querySelector("#out").addEventListener("click", logout);
     return;
@@ -146,9 +146,9 @@ export async function renderHospitalAdmin(ctx, profile) {
         ? `<div class="banner">حالة المنشأة: ${esc(HSTATUS[h.status] || h.status)}. لن تظهر للمرضى إلا بعد اعتمادها من مالك المنصة.</div>`
         : "";
     app.innerHTML = `
-    <header class="top">
-      <div><span class="brand">${esc(h.name_ar)}</span><small>مدير المنشأة · ${esc(profile.full_name)}</small></div>
-      <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav>
+    <header class="top ptop">
+      <div class="who"><span class="brand">${esc(h.name_ar)}</span><small class="who-name">مدير المنشأة · ${esc(profile.full_name)}</small></div>
+      <nav><button class="ghost out-btn" id="out" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg> خروج</button></nav>
     </header>
     <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}" aria-pressed="${k === tab}">${l}${k === "notes" && notesUnread ? ` (${notesUnread})` : ""}</button>`).join("")}</div>
     ${banner}
