@@ -91,6 +91,7 @@ const ICONS = {
   appts: IC('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>'),
   notes: IC('<path d="M6 17v-6a6 6 0 1 1 12 0v6l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/>'),
   acct: IC('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6 8-6s8 2 8 6"/>'),
+  explore: IC('<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>'),
 };
 const dateLabel = (ds) => {
   const d = new Date(ds + "T00:00:00");
@@ -336,19 +337,20 @@ export async function renderPatient(ctx, profile) {
   let tab = "appts";
   let seq = 0;
   let pollTimer = null;
-  const TABS = [["appts", "حجوزاتي", ICONS.appts], ["notes", "الإشعارات", ICONS.notes], ["acct", "حسابي", ICONS.acct]];
+  const TABS = [["appts", "حجوزاتي", ICONS.appts], ["notes", "الإشعارات", ICONS.notes], ["explore", "الرئيسية", ICONS.explore], ["acct", "حسابي", ICONS.acct]];
 
   function draw() {
     app.innerHTML = `
     <header class="top">
       <div><h1 class="brand">TABEEB | طبيب</h1><small>${esc(profile.full_name || "مريض")}</small></div>
-      <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav>
+      <nav><button class="ghost" id="out" type="button">خروج</button></nav>
     </header>
     <main class="wrap has-bnav" id="tabc"></main>
     <nav class="bnav" aria-label="أقسام لوحة المريض">${TABS.map(([k, l, ic]) => `<button type="button" class="bn ${k === tab ? "on" : ""}" data-tab="${k}" ${k === tab ? 'aria-current="page"' : ""}>${ic}<span>${l}</span></button>`).join("")}</nav>`;
     app.querySelector("#out").addEventListener("click", logout);
     app.querySelectorAll(".bn").forEach((b) =>
       b.addEventListener("click", () => {
+        if (b.dataset.tab === "explore") return void (location.hash = "#/");
         tab = b.dataset.tab;
         draw();
       })
