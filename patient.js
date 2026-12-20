@@ -2,6 +2,7 @@
 import { cacheGet, cacheSet, cacheClear } from "./idb.js";
 import { pushState, enablePush, disablePush } from "./push.js";
 import { setTitle } from "./ui.js";
+import { watchNotifications } from "./notify.js";
 // قواعد الحجز (الحدود، التكرار، التزامن) تُنفَّذ كلها في قاعدة البيانات؛ الواجهة تعرض فقط.
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -87,6 +88,7 @@ const dparts = (ds) => {
   return { name: DAYS[d.getDay()], num: Number(ds.slice(8)), mon: ds.slice(5, 7) };
 };
 const IC = (inner) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+let stopNotesWatch = null;
 const ICONS = {
   appts: IC('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>'),
   notes: IC('<path d="M6 17v-6a6 6 0 1 1 12 0v6l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/>'),
@@ -616,6 +618,13 @@ export async function renderPatient(ctx, profile) {
       toast("تم الحفظ");
     });
   }
+
+  // تنبيه حي داخل الصفحة عند وصول إشعار جديد (صوت + رسالة) دون انتظار إشعارات النظام
+  stopNotesWatch?.();
+  stopNotesWatch = watchNotifications(sb, {
+    isActive: () => !stale(),
+    onNew: () => { if (tab === "notes") show(); },
+  });
 
   draw();
 }

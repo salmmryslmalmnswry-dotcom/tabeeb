@@ -3,6 +3,8 @@
 import { mountReception } from "./reception.js";
 import { pickLocation, parseCoords } from "./map.js";
 import { setTitle } from "./ui.js";
+import { watchNotifications } from "./notify.js";
+let stopNotesWatch = null;
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -132,6 +134,19 @@ export async function renderHospitalAdmin(ctx, profile) {
     const { count: nu } = await sb.from("notifications").select("id", { count: "exact", head: true }).eq("is_read", false);
     notesUnread = nu || 0;
   } catch {}
+
+  // تنبيه حي عند وصول إشعار جديد: صوت + رسالة + تحديث عدّاد التبويب
+  stopNotesWatch?.();
+  stopNotesWatch = watchNotifications(sb, {
+    isActive: () => !stale(),
+    onNew: (rows) => {
+      notesUnread += rows.length;
+      const label = TABS.find(([k]) => k === "notes")?.[1] || "الإشعارات";
+      const tb = app.querySelector('.tb[data-tab="notes"]');
+      if (tb) tb.textContent = `${label}${notesUnread ? ` (${notesUnread})` : ""}`;
+      if (tab === "notes") show();
+    },
+  });
 
   const count = async (q) => {
     const r = await q;
