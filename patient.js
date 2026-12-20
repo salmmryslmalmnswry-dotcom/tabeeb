@@ -341,9 +341,11 @@ export async function renderPatient(ctx, profile) {
 
   function draw() {
     app.innerHTML = `
-    <header class="top">
-      <div><h1 class="brand">TABEEB | طبيب</h1><small>${esc(profile.full_name || "مريض")}</small></div>
-      <nav><button class="ghost" id="out" type="button">خروج</button></nav>
+    <header class="top ptop">
+      <div class="who"><h1 class="brand">TABEEB | طبيب</h1><small class="who-name">${esc(profile.full_name || "مريض")}</small></div>
+      <nav><button class="ghost out-btn" id="out" type="button">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
+        خروج</button></nav>
     </header>
     <main class="wrap has-bnav" id="tabc"></main>
     <nav class="bnav" aria-label="أقسام لوحة المريض">${TABS.map(([k, l, ic]) => `<button type="button" class="bn ${k === tab ? "on" : ""}" data-tab="${k}" ${k === tab ? 'aria-current="page"' : ""}>${ic}<span>${l}</span></button>`).join("")}</nav>`;
