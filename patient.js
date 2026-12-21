@@ -168,7 +168,7 @@ export async function renderBook(ctx, doctorId, oldId) {
   try {
     const { data: ds, error } = await sb
       .from("doctors")
-      .select("id,full_name,photo_url,consultation_fee,consultation_minutes,specialties(name_ar),hospitals!inner(slug,name_ar,status,address,phone,lat,lng)")
+      .select("id,full_name,photo_url,live_status,consultation_fee,consultation_minutes,specialties(name_ar),hospitals!inner(slug,name_ar,status,address,phone,lat,lng)")
       .eq("id", doctorId).eq("is_active", true).eq("hospitals.status", "active").limit(1);
     if (error) throw error;
     const av = await sb.rpc("doctor_availability", {
@@ -198,7 +198,7 @@ export async function renderBook(ctx, doctorId, oldId) {
             ? `<img class="doc-photo" src="${esc(d.photo_url)}" alt="" loading="lazy" decoding="async">`
             : `<span class="doc-av" aria-hidden="true">${esc((d.full_name || "د").trim().charAt(0))}</span>`}
           <div class="grow">
-            <h2>${esc(d.full_name)}</h2>
+            <h2>${esc(d.full_name)}${d.live_status === "on_duty" ? ` <span class="badge ok">مناوب الآن</span>` : ""}</h2>
             <small class="mut">${esc(d.specialties?.name_ar || "")} · ${esc(d.hospitals.name_ar)}</small>
             <p class="info">${d.consultation_fee != null ? `سعر الكشف: <bdi dir="ltr">$${Number(d.consultation_fee)}</bdi>` : ""}${d.consultation_minutes ? ` · مدة الكشف ${esc(d.consultation_minutes)} دقيقة` : ""}</p>
           </div>
@@ -218,15 +218,17 @@ export async function renderBook(ctx, doctorId, oldId) {
       }
       const chips = [...days.entries()].map(([dt, arr]) => {
         const ok = arr.some((s) => s.bookable);
+        const remain = arr.reduce((n, s) => n + (Number(s.remaining) || 0), 0);
+        const booked = arr.reduce((n, s) => n + (Number(s.booked) || 0), 0);
         const p = dparts(dt);
-        return `<button type="button" class="chip dchip ${dt === sel.date ? "on" : ""}" data-date="${dt}" ${ok ? "" : "disabled"} aria-label="${dateLabel(dt)}"><span>${p.name}</span><b>${p.num}</b><small>${ok ? "متاح" : "مكتمل"}</small></button>`;
+        return `<button type="button" class="chip dchip ${dt === sel.date ? "on" : ""}" data-date="${dt}" ${ok ? "" : "disabled"} aria-label="${dateLabel(dt)} · محجوز ${booked} · متبقي ${remain}"><span>${p.name}</span><b>${p.num}</b><small>${remain > 0 ? `متبقي ${remain}` : "مكتمل"}</small></button>`;
       }).join("");
 
       const shifts = sel.date ? days.get(sel.date) : [];
       const shiftsHtml = shifts.map((s) => `
         <button type="button" class="opt ${s.shift_id === sel.shift ? "on" : ""}" data-shift="${esc(s.shift_id)}" ${s.bookable ? "" : "disabled"}>
           <b>${SHIFT[s.shift_type]} · <bdi dir="ltr">${hhmm(s.start_time)} - ${hhmm(s.end_time)}</bdi></b>
-          <small>${s.bookable ? `المتبقي ${s.remaining} · المحجوز ${s.booked}` : "غير متاح للحجز"}</small>
+          <small>${s.bookable ? `المتبقي ${s.remaining} · المحجوز ${s.booked}` : `مكتمل · المحجوز ${s.booked}`}</small>
         </button>`).join("");
 
       const selEl = app.querySelector("#bsel");
