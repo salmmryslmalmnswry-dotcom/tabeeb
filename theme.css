@@ -487,3 +487,16 @@ button .ico { flex: none; }
   .auth h1 { font-size: 1.5rem; }
   .auth input { min-height: 52px; }
 }
+
+/* ===== بطاقة الطبيب في صفحة الحجز ===== */
+.doc-head { display: flex; gap: 14px; align-items: center; }
+.doc-photo, .doc-av {
+  width: 64px; height: 64px; flex: none; border-radius: 16px;
+  object-fit: cover; border: 1px solid var(--line); background: var(--brand-soft);
+  color: var(--brand-ink); display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 1.4rem;
+}
+.doc-head h2 { margin: 0 0 2px; font-size: 1.1rem; }
+#bsum .info { margin: 8px 0 0; }
+#bsum .info a { color: var(--brand); font-weight: 600; }
+#bsel { color: var(--brand-ink); font-weight: 600; }

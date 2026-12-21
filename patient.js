@@ -2,6 +2,7 @@
 import { cacheGet, cacheSet, cacheClear } from "./idb.js";
 import { pushState, enablePush, disablePush } from "./push.js";
 import { setTitle } from "./ui.js";
+import { validCoords, directionsLink } from "./map.js";
 import { watchNotifications } from "./notify.js";
 // قواعد الحجز (الحدود، التكرار، التزامن) تُنفَّذ كلها في قاعدة البيانات؛ الواجهة تعرض فقط.
 const esc = (s) =>
@@ -167,7 +168,7 @@ export async function renderBook(ctx, doctorId, oldId) {
   try {
     const { data: ds, error } = await sb
       .from("doctors")
-      .select("id,full_name,consultation_fee,consultation_minutes,specialties(name_ar),hospitals!inner(slug,name_ar,status,address,phone)")
+      .select("id,full_name,photo_url,consultation_fee,consultation_minutes,specialties(name_ar),hospitals!inner(slug,name_ar,status,address,phone,lat,lng)")
       .eq("id", doctorId).eq("is_active", true).eq("hospitals.status", "active").limit(1);
     if (error) throw error;
     const av = await sb.rpc("doctor_availability", {
@@ -188,11 +189,23 @@ export async function renderBook(ctx, doctorId, oldId) {
     const sel = { date: firstOk ? firstOk[0] : null, shift: null, time: null, times: null };
     let seq = 0;
 
+    const hMap = validCoords(d.hospitals.lat, d.hospitals.lng)
+      ? ` · <a href="${directionsLink(d.hospitals.lat, d.hospitals.lng)}" target="_blank" rel="noopener">الاتجاهات</a>` : "";
     shell(`
       <section class="card" id="bsum">
-        <h2>${esc(d.full_name)}</h2>
-        <small class="mut">${esc(d.specialties?.name_ar || "")} · ${esc(d.hospitals.name_ar)}</small>
-        ${d.consultation_fee != null ? `<p class="info">سعر الكشف: <bdi dir="ltr">$${Number(d.consultation_fee)}</bdi></p>` : ""}
+        <div class="doc-head">
+          ${d.photo_url
+            ? `<img class="doc-photo" src="${esc(d.photo_url)}" alt="" loading="lazy" decoding="async">`
+            : `<span class="doc-av" aria-hidden="true">${esc((d.full_name || "د").trim().charAt(0))}</span>`}
+          <div class="grow">
+            <h2>${esc(d.full_name)}</h2>
+            <small class="mut">${esc(d.specialties?.name_ar || "")} · ${esc(d.hospitals.name_ar)}</small>
+            <p class="info">${d.consultation_fee != null ? `سعر الكشف: <bdi dir="ltr">$${Number(d.consultation_fee)}</bdi>` : ""}${d.consultation_minutes ? ` · مدة الكشف ${esc(d.consultation_minutes)} دقيقة` : ""}</p>
+          </div>
+        </div>
+        ${d.hospitals.address ? `<p class="info mut">📍 ${esc(d.hospitals.address)}${hMap}</p>` : ""}
+        ${d.hospitals.phone ? `<p class="info mut">📞 <a href="tel:${esc(d.hospitals.phone)}" dir="ltr">${esc(d.hospitals.phone)}</a></p>` : ""}
+        <p class="info" id="bsel">اختر اليوم والنوبة والوقت</p>
       </section>
       ${oldId ? `<div class="banner">أنت تعيد جدولة حجز قائم. سيُلغى الحجز القديم عند تأكيد الجديد.</div>` : ""}
       <div id="steps"></div>`);
@@ -215,6 +228,14 @@ export async function renderBook(ctx, doctorId, oldId) {
           <b>${SHIFT[s.shift_type]} · <bdi dir="ltr">${hhmm(s.start_time)} - ${hhmm(s.end_time)}</bdi></b>
           <small>${s.bookable ? `المتبقي ${s.remaining} · المحجوز ${s.booked}` : "غير متاح للحجز"}</small>
         </button>`).join("");
+
+      const selEl = app.querySelector("#bsel");
+      if (selEl) {
+        const sh = sel.shift ? shifts.find((x) => x.shift_id === sel.shift) : null;
+        selEl.innerHTML = sel.date
+          ? `📅 ${dateLabel(sel.date)}${sh ? ` · ${hhmm(sh.start_time)}-${hhmm(sh.end_time)}` : ""}${sel.time ? ` · ⏰ ${hhmm(sel.time)}` : ""}`
+          : "اختر اليوم والنوبة والوقت";
+      }
 
       let timesHtml = "";
       if (sel.shift) {
