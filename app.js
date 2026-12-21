@@ -83,11 +83,19 @@ let flash = "";
 let afterLogin = ""; // وجهة تُفتح بعد تسجيل الدخول (مثل صفحة الحجز)
 let recoveryMode = false; // true أثناء معالجة رابط استعادة كلمة المرور القادم من البريد
 
+const AUTH_BRAND = `
+  <aside class="auth-hero">
+    ${AUTH_BRAND}
+    <h2>صحتك أولاً… وكل شيء في مكان واحد</h2>
+    <p>احجز مواعيدك، تابع دورك، واعثر على المستشفيات والعيادات والأطباء بسهولة.</p>
+    <ul class="auth-feats" aria-hidden="true"><li>حجز مواعيد سريع</li><li>متابعة الدور</li><li>دليل المنشآت والأطباء</li></ul>
+  </aside>`;
+
 // ---------- الواجهات ----------
 function viewForgot() {
   app.innerHTML = `
   <main class="auth">
-    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
+    ${AUTH_BRAND}
     <form id="ff" class="card" novalidate>
       <h1>استعادة كلمة المرور</h1>
       <p class="mut">تعمل الاستعادة حالياً للحسابات المسجّلة ببريد إلكتروني فقط. حسابات الهاتف لا تملك بريداً حقيقياً يصلها رابط، فتواصل مع الدعم لإعادة تعيينها يدوياً.</p>
@@ -130,7 +138,7 @@ function viewForgot() {
 function viewResetPassword() {
   app.innerHTML = `
   <main class="auth">
-    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
+    ${AUTH_BRAND}
     <form id="rf" class="card" novalidate>
       <h1>تعيين كلمة مرور جديدة</h1>
       <label>كلمة المرور الجديدة
@@ -173,7 +181,7 @@ function viewAuth(mode) {
   flash = "";
   app.innerHTML = `
   <main class="auth">
-    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
+    ${AUTH_BRAND}
     <form id="f" class="card" novalidate>
       <h1>تسجيل الدخول</h1>
       <p class="auth-sub">أهلاً بعودتك 👋 سجّل دخولك لمتابعة مواعيدك.</p>
@@ -204,9 +212,13 @@ function viewAuth(mode) {
     if (!email) return setMsg("أدخل رقم هاتف صحيحاً أو بريداً إلكترونياً صحيحاً.");
     if ((v.pw || "").length < 8) return setMsg("كلمة المرور 8 أحرف على الأقل.");
     btn.disabled = true;
+    btn.classList.add("loading");
+    btn.setAttribute("aria-busy", "true");
     setMsg("");
     const { error } = await sb.auth.signInWithPassword({ email, password: v.pw });
     btn.disabled = false;
+    btn.classList.remove("loading");
+    btn.removeAttribute("aria-busy");
     if (error) setMsg(arError(error));
   });
 }
@@ -217,7 +229,7 @@ function viewRegister() {
   const facility = regKind === "facility";
   app.innerHTML = `
   <main class="auth">
-    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
+    ${AUTH_BRAND}
     <div class="tabs" id="rk">
       <button type="button" class="tab ${!facility ? "on" : ""}" data-k="patient">مريض</button>
       <button type="button" class="tab ${facility ? "on" : ""}" data-k="facility">منشأة طبية</button>
@@ -327,7 +339,7 @@ function viewRegister() {
 function viewFacilityPending(name, typeLabel) {
   app.innerHTML = `
   <main class="auth">
-    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
+    ${AUTH_BRAND}
     <div class="card">
       <h1 class="ih"><svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.4 9"/></svg>تم استلام طلبك</h1>
       <p>طلب تسجيل ${esc(typeLabel)} <b>${esc(name)}</b> قيد المراجعة الآن من إدارة المنصة.</p>

@@ -361,75 +361,129 @@ button .ico { flex: none; }
   padding: 7px 12px; border-radius: 10px; font-size: .82rem; font-weight: 600;
 }
 .top.ptop .out-btn svg { flex: none; }
-
-/* ===== سطح المكتب: صفحات الدخول/التسجيل بتصميم عمودين ===== */
-@media (min-width: 900px) {
-  .auth {
-    max-width: 1080px; min-height: 100vh; margin: 0 auto;
-    display: grid; grid-template-columns: 1.05fr .95fr;
-    align-content: center; align-items: center;
-    column-gap: 64px; row-gap: 14px; padding: 48px 32px;
-  }
-  .auth .hero {
-    grid-column: 1; grid-row: 1 / span 2; align-self: center;
-    width: 100%; max-width: 520px; margin: 0; border-radius: 28px;
-    box-shadow: 0 24px 64px rgba(15, 42, 61, .16);
-  }
-  .auth .tabs {
-    grid-column: 2; grid-row: 1; width: 100%; max-width: 440px;
-    justify-self: center; margin: 0;
-  }
-  .auth .card {
-    grid-column: 2; grid-row: 1 / span 2; justify-self: center;
-    width: 100%; max-width: 440px; margin: 0; padding: 34px 32px;
-    box-shadow: 0 18px 48px rgba(15, 42, 61, .10);
-  }
-  .auth .tabs ~ .card { grid-row: 2; }
-  .auth .card h1 { font-size: 1.45rem; margin-bottom: 18px; }
-  .auth input { min-height: 50px; font-size: 1rem; }
-  .auth .btn { min-height: 50px; font-size: 1rem; }
-}
-
-/* ===== صفحات الدخول/التسجيل: تصميم أوضح وأجمل ===== */
+/* ===== صفحات الدخول/التسجيل: Medical SaaS Premium (جوال + سطح مكتب) ===== */
 .auth {
+  position: relative; overflow: hidden;
+  max-width: 460px; margin: 0 auto; padding: 20px 16px 28px;
+  min-height: 100vh; min-height: 100dvh;
   background:
-    radial-gradient(900px 420px at 100% -10%, rgba(14, 138, 148, .10), transparent 60%),
-    radial-gradient(800px 420px at 0% 0%, rgba(27, 95, 170, .10), transparent 55%);
+    radial-gradient(900px 420px at 100% -10%, rgba(14, 138, 148, .12), transparent 60%),
+    radial-gradient(800px 420px at 0% 0%, rgba(27, 95, 170, .12), transparent 55%);
 }
-.auth .hero {
-  max-width: 240px; margin: 4px auto 18px; border-radius: 20px;
-  box-shadow: 0 14px 34px rgba(15, 42, 61, .12);
+
+/* منطقة الهوية */
+.auth-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; }
+.auth-hero .hero {
+  width: 100%; max-width: 210px; height: auto; margin: 0 auto 6px;
+  border-radius: 22px; box-shadow: 0 16px 40px rgba(15, 42, 61, .14);
 }
+.auth-hero h2 { margin: 0; font-size: 1.18rem; line-height: 1.5; color: var(--ink); }
+.auth-hero p { margin: 0; max-width: 380px; font-size: .92rem; color: var(--muted); }
+.auth-feats { display: none; }
+
+/* البطاقة */
 .auth .card {
+  margin: 16px 0 0; padding: 26px 22px; background: #fff;
   border: 1px solid var(--line); border-radius: 22px;
-  padding: 26px 22px; box-shadow: 0 18px 44px rgba(15, 42, 61, .08);
+  box-shadow: 0 18px 44px rgba(15, 42, 61, .08);
 }
 .auth h1 { font-size: 1.35rem; margin-bottom: 6px; }
 .auth-sub { margin: 0 0 18px; color: var(--muted); font-size: .92rem; }
+.auth .tabs { margin: 0 auto 14px; max-width: 420px; }
 .auth label { font-weight: 600; font-size: .9rem; color: var(--ink); }
-.auth input {
-  background: #F8FAFC; border: 1px solid var(--line); border-radius: 12px;
-  padding: 12px 14px; margin-top: 6px; font-size: 1rem;
-}
-.auth input:focus { background: #fff; border-color: var(--brand); box-shadow: 0 0 0 4px rgba(27, 95, 170, .12); }
 .auth form > label { display: block; margin-bottom: 14px; }
-.auth .btn {
-  width: 100%; min-height: 50px; margin-top: 6px; border-radius: 12px;
-  font-weight: 700; font-size: 1rem;
-  box-shadow: 0 10px 22px rgba(27, 95, 170, .22);
+
+/* الحقول مع أيقونات (بلا تغيير في HTML) */
+.auth input {
+  min-height: 50px; margin-top: 6px; padding: 12px 14px;
+  font-size: 1rem; border: 1px solid var(--line); border-radius: 12px;
+  background-color: #F8FAFC; background-repeat: no-repeat;
+  background-position: right 14px center; background-size: 18px 18px;
+  transition: border-color .2s var(--ease), box-shadow .2s var(--ease), background-color .2s var(--ease);
 }
+.auth input[name="id"] {
+  padding-inline-start: 44px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235A6B7A' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='3.6'/%3E%3Cpath d='M4.5 20.5c0-3.6 3.4-5.5 7.5-5.5s7.5 1.9 7.5 5.5'/%3E%3C/svg%3E");
+}
+.auth input[name="pw"] {
+  padding-inline-start: 44px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235A6B7A' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4.5' y='10.5' width='15' height='9.5' rx='2.5'/%3E%3Cpath d='M8 10.5V7.8a4 4 0 0 1 8 0v2.7'/%3E%3C/svg%3E");
+}
+.auth input:focus {
+  background-color: #fff; border-color: var(--brand);
+  box-shadow: 0 0 0 4px rgba(27, 95, 170, .12); outline: none;
+}
+.auth .msg { min-height: 1.2em; }
+.auth .msg:not(:empty) { color: var(--danger); }
+.auth .msg.ok { color: var(--ok); }
+
+/* الزر */
+.auth .btn {
+  width: 100%; min-height: 52px; margin-top: 6px; border-radius: 12px;
+  font-weight: 700; font-size: 1rem; color: #fff; border: 0;
+  background: linear-gradient(135deg, var(--brand), var(--teal));
+  box-shadow: 0 12px 26px rgba(27, 95, 170, .24);
+  transition: transform .15s var(--ease), filter .2s var(--ease), box-shadow .2s var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .auth .btn:hover { filter: brightness(1.05); transform: translateY(-1px); box-shadow: 0 16px 30px rgba(27, 95, 170, .28); }
+}
+.auth .btn:active { transform: translateY(0); }
+.auth .btn.loading { position: relative; color: transparent; pointer-events: none; }
+.auth .btn.loading::after {
+  content: ""; position: absolute; width: 20px; height: 20px; border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, .45); border-top-color: #fff;
+  animation: authspin .7s linear infinite;
+}
+@keyframes authspin { to { transform: rotate(360deg); } }
+
+/* الروابط */
 .auth .switch {
-  display: block; text-align: center; margin-top: 10px; padding: 8px 6px;
+  display: block; margin-top: 10px; padding: 8px 6px; text-align: center;
   color: var(--brand); font-weight: 600; font-size: .9rem;
   text-decoration: none; border-radius: 10px;
+  transition: background .2s var(--ease);
 }
-.auth .switch:first-of-type { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; }
+.auth .switch:first-of-type { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .auth .switch:hover { background: var(--brand-soft); }
-.auth .tabs { margin: 0 auto 14px; max-width: 420px; }
-.auth .msg { min-height: 1.2em; }
+.auth .switch:focus-visible { outline: 3px solid rgba(27, 95, 170, .35); }
 
+/* ===== سطح المكتب ===== */
 @media (min-width: 900px) {
-  .auth .hero { max-width: 520px; margin: 0; border-radius: 28px; padding: 10px; background: #fff; }
-  .auth .card { padding: 36px 34px; border-radius: 24px; }
-  .auth h1 { font-size: 1.55rem; }
+  .auth {
+    max-width: 1120px; display: grid; grid-template-columns: 1.05fr .95fr;
+    align-content: center; align-items: center;
+    column-gap: 56px; row-gap: 16px; padding: 48px 32px;
+  }
+  .auth-hero {
+    position: relative; isolation: isolate; overflow: hidden;
+    grid-column: 1; grid-row: 1 / span 2; justify-self: center;
+    width: 100%; max-width: 520px; padding: 44px 36px 44px;
+    border: 1px solid var(--line); border-radius: 32px;
+    background: linear-gradient(160deg, #fff, #F2F8FC 55%, #EAF6F7);
+    box-shadow: 0 26px 60px rgba(15, 42, 61, .12);
+  }
+  .auth-hero::after {
+    content: ""; position: absolute; inset-inline: -15%; bottom: 6px; height: 150px; z-index: -1; opacity: .4;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 120' fill='none' stroke='%231B5FAA' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 60h130l18-26 26 62 28-84 28 84 18-36h140l16-20 22 44 22-24h96'/%3E%3C/svg%3E") center/contain no-repeat;
+  }
+  .auth-hero .hero { max-width: 330px; padding: 10px; background: #fff; border-radius: 24px; }
+  .auth-hero h2 { font-size: 1.55rem; }
+  .auth-hero p { font-size: 1rem; }
+  .auth-feats {
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
+    margin: 10px 0 0; padding: 0; list-style: none;
+  }
+  .auth-feats li {
+    padding: 6px 14px; background: #fff; border: 1px solid var(--line);
+    border-radius: 999px; color: var(--brand-ink); font-size: .82rem; font-weight: 600;
+  }
+  .auth .card {
+    grid-column: 2; grid-row: 1 / span 2; justify-self: center;
+    width: 100%; max-width: 430px; margin: 0; padding: 34px 32px; border-radius: 24px;
+  }
+  .auth .tabs { grid-column: 2; grid-row: 1; justify-self: center; width: 100%; max-width: 430px; margin: 0; }
+  .auth .tabs ~ .card { grid-row: 2; }
+  .auth h1 { font-size: 1.5rem; }
+  .auth input { min-height: 52px; }
 }
