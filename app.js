@@ -85,7 +85,7 @@ let recoveryMode = false; // true أثناء معالجة رابط استعاد�
 
 const AUTH_BRAND = `
   <aside class="auth-hero">
-    ${AUTH_BRAND}
+    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
     <h2>صحتك أولاً… وكل شيء في مكان واحد</h2>
     <p>احجز مواعيدك، تابع دورك، واعثر على المستشفيات والعيادات والأطباء بسهولة.</p>
     <ul class="auth-feats" aria-hidden="true"><li>حجز مواعيد سريع</li><li>متابعة الدور</li><li>دليل المنشآت والأطباء</li></ul>
