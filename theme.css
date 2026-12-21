@@ -756,3 +756,75 @@ a, button { transition: color var(--dur) var(--ease), background var(--dur) var(
   .auth-hero h2 { font-size: 1.3rem; }
   .auth .card { padding: 28px; }
 }
+
+/* v5.2 | صفحة الدخول: ضبط الإيقاع الرأسي (من مراجعة اللقطة) */
+.auth .msg { min-height: 0; margin: 2px 0 8px; }
+.auth .switch { margin-top: 4px; padding: 6px; }
+.auth .switch:first-of-type { margin-top: 10px; padding-top: 10px; }
+.auth .btn { box-shadow: 0 6px 16px rgba(27, 95, 170, .18); }
+.auth-hero .hero {
+  -webkit-mask-image: radial-gradient(ellipse 72% 66% at 50% 50%, #000 52%, transparent 80%);
+  mask-image: radial-gradient(ellipse 72% 66% at 50% 50%, #000 52%, transparent 80%);
+}
+
+/* =====================================================================
+   v5.3 | صفحة الدخول: الشعار الأصلي وحده، إيقاع مضغوط، أولوية للنموذج
+   ملاحظة: لا تغيير في JavaScript — الصورة القديمة تُخفى بصرياً فقط
+   (تبقى في شجرة الوصول بنص alt) ويُعرض الشعار الأصلي icon-512.png.
+   ===================================================================== */
+/* 1) الهوية: الشعار وحده مدمجاً في الخلفية */
+.auth-hero .hero {
+  width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%);
+}
+.auth-hero::before {
+  content: ""; display: block; width: 112px; height: 112px; margin: 0 auto 2px;
+  background: url("icon-512.png") center / contain no-repeat;
+  mix-blend-mode: multiply;
+  -webkit-mask-image: radial-gradient(ellipse 74% 72% at 50% 50%, #000 62%, transparent 92%);
+  mask-image: radial-gradient(ellipse 74% 72% at 50% 50%, #000 62%, transparent 92%);
+}
+/* توقيع بصري هادئ تحت العنوان */
+.auth-hero h2::after {
+  content: ""; display: block; width: 34px; height: 3px; margin: 8px auto 0;
+  border-radius: 3px; background: var(--teal);
+}
+
+/* 2) الجزء التعريفي: أقل ارتفاعاً */
+.auth { padding: 16px 14px calc(28px + env(safe-area-inset-bottom, 0px)); }
+.auth-hero { gap: 5px; }
+.auth-hero h2 { font-size: 1.06rem; line-height: 1.45; }
+.auth-hero p {
+  font-size: .84rem; max-width: 320px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* 3) النموذج: كثافة مناسبة للحقل والمسافة */
+.auth .card { margin-top: 12px; padding: 20px 16px 16px; border-radius: var(--r-lg); }
+.auth h1 { font-size: 1.2rem; margin-bottom: 2px; }
+.auth-sub { font-size: .85rem; margin-bottom: 12px; }
+.auth form > label { margin-bottom: 10px; }
+.auth input { min-height: 48px; }
+.auth .btn { min-height: 48px; }
+
+/* 4) الروابط: تدرّج واضح بدل ثلاث روابط متشابهة */
+.auth .switch { margin-top: 2px; padding: 6px; font-size: .84rem; }
+.auth .switch:first-of-type {
+  margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
+  color: var(--text-2); font-weight: 500;
+}
+.auth .switch:nth-of-type(2) {
+  margin-top: 8px; padding: 9px; border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm); color: var(--brand-ink); font-weight: 700;
+}
+.auth .switch:nth-of-type(3) { color: var(--text-2); font-weight: 500; }
+
+/* 5) الكمبيوتر: لا تكبير أعمى لتصميم الجوال */
+@media (min-width: 900px) {
+  .auth-hero::before { width: 156px; height: 156px; }
+  .auth-hero h2 { font-size: 1.4rem; }
+  .auth-hero p { font-size: .95rem; -webkit-line-clamp: unset; }
+  .auth .card { padding: 32px 30px 28px; }
+  .auth h1 { font-size: 1.4rem; }
+  .auth input, .auth .btn { min-height: 50px; }
+}
