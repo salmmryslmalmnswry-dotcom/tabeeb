@@ -339,7 +339,7 @@ export async function renderPatient(ctx, profile) {
   let tab = "appts";
   let seq = 0;
   let pollTimer = null;
-  const TABS = [["appts", "حجوزاتي", ICONS.appts], ["notes", "الإشعارات", ICONS.notes], ["explore", "الرئيسية", ICONS.explore], ["acct", "حسابي", ICONS.acct]];
+  const TABS = [["explore", "الرئيسية", ICONS.explore], ["appts", "حجوزاتي", ICONS.appts], ["notes", "الإشعارات", ICONS.notes], ["acct", "حسابي", ICONS.acct]];
 
   function draw() {
     app.innerHTML = `
