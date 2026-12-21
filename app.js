@@ -176,6 +176,7 @@ function viewAuth(mode) {
     <img class="hero" src="logo.webp" alt="TABEEB طبيب">
     <form id="f" class="card" novalidate>
       <h1>تسجيل الدخول</h1>
+      <p class="auth-sub">أهلاً بعودتك 👋 سجّل دخولك لمتابعة مواعيدك.</p>
       <label>رقم الهاتف أو البريد الإلكتروني
         <input name="id" dir="ltr" inputmode="email" autocomplete="username" required></label>
       <label>كلمة المرور
