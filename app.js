@@ -555,29 +555,41 @@ route();
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", async () => {
     let hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (hadController) location.reload(); // بعد تفعيل النسخة الجديدة
-      hadController = true;
-    });
-    const updateReady = (reg) => {
+    let asked = false;
+
+    const showBar = (reg, title) => {
       if (document.getElementById("swupd")) return;
       const d = document.createElement("div");
       d.id = "swupd";
       d.className = "update-bar";
-      d.innerHTML = `<span>تحديث جديد متاح</span><button class="btn sm" type="button">إعادة التحميل</button>`;
+      d.innerHTML = `<span></span><button class="btn sm" type="button">إعادة التحميل</button>`;
+      d.querySelector("span").textContent = title;
       d.querySelector("button").addEventListener("click", () => {
-        reg.waiting?.postMessage({ type: "SKIP_WAITING" });
-        d.remove();
+        if (!confirm("قد تفقد ما لم تحفظه. إعادة التحميل الآن؟")) return;
+        if (reg?.waiting) {
+          asked = true;
+          reg.waiting.postMessage({ type: "SKIP_WAITING" });
+          d.remove();
+        } else {
+          location.reload();
+        }
       });
       document.body.appendChild(d);
     };
+
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (asked) return location.reload(); // التبويب الذي طلب التحديث
+      if (hadController) showBar(null, "تم تحديث التطبيق — أعد التحميل لتفعيله");
+      hadController = true;
+    });
+
     try {
       const reg = await navigator.serviceWorker.register("./sw.js");
-      if (reg.waiting) updateReady(reg);
+      if (reg.waiting) showBar(reg, "تحديث جديد متاح");
       reg.addEventListener("updatefound", () => {
         const nw = reg.installing;
         nw?.addEventListener("statechange", () => {
-          if (nw.state === "installed" && navigator.serviceWorker.controller) updateReady(reg);
+          if (nw.state === "installed" && navigator.serviceWorker.controller) showBar(reg, "تحديث جديد متاح");
         });
       });
     } catch {}

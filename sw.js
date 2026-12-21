@@ -1,7 +1,7 @@
 // TABEEB | المرحلة 10: Service Worker — يخزّن ملفات التطبيق (الهيكل) ليعمل عند فتحه دون إنترنت.
 // لا يتدخل في طلبات Supabase (بيانات حيّة). المكتبات والخطوط تُخزَّن وقت التشغيل.
 // غيّر رقم الإصدار عند تحديث الملفات لإجبار المتصفح على تنزيل النسخة الجديدة.
-const CACHE = "tabeeb-shell-v44";
+const CACHE = "tabeeb-shell-v45";
 const CDN_CACHE = "tabeeb-cdn-v1";
 // مكتبات خارجية ثابتة الإصدار وخطوط: نخزنها ليفتح التطبيق دون إنترنت (supabase-js كان يمنع الفتح دون اتصال)
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];
@@ -14,7 +14,12 @@ const SHELL = [
 self.addEventListener("install", (e) => {
   // لا نفعّل النسخة الجديدة تلقائياً: ننتظر طلب الصفحة بعد اكتمال نسخ كل الملفات،
   // حتى لا تختلط ملفات الإصدار القديم بالجديد. (فشل نسخ أي ملف يوقف التثبيت ويُبقي القديم يعمل)
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => c.addAll(SHELL))
+      // فشل ملف واحد (انقطاع أو 404): نحذف الكاش الجزئي ونفشل التثبيت، فتبقى النسخة القديمة سليمة
+      .catch(async (err) => { await caches.delete(CACHE); throw err; })
+  );
 });
 
 // الصفحة تطلب التفعيل عندما يعرض لها المستخدم «تحديث جديد متاح»
