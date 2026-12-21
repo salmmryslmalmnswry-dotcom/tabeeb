@@ -828,3 +828,11 @@ a, button { transition: color var(--dur) var(--ease), background var(--dur) var(
   .auth h1 { font-size: 1.4rem; }
   .auth input, .auth .btn { min-height: 50px; }
 }
+
+/* v5.4 | اعتماد الشعار الأصلي بخلفية شفافة (logo-mark.png)
+   بلا multiply ولا قناع: الخلفية شفافة أصلاً فيندمج الشعار طبيعياً. */
+.auth-hero::before {
+  background-image: url("logo-mark.png");
+  mix-blend-mode: normal;
+  -webkit-mask-image: none; mask-image: none;
+}
