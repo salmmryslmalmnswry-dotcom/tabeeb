@@ -553,7 +553,35 @@ route();
 
 // ===================== المرحلة 10: PWA والعمل دون إنترنت =====================
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+  window.addEventListener("load", async () => {
+    let hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (hadController) location.reload(); // بعد تفعيل النسخة الجديدة
+      hadController = true;
+    });
+    const updateReady = (reg) => {
+      if (document.getElementById("swupd")) return;
+      const d = document.createElement("div");
+      d.id = "swupd";
+      d.className = "update-bar";
+      d.innerHTML = `<span>تحديث جديد متاح</span><button class="btn sm" type="button">إعادة التحميل</button>`;
+      d.querySelector("button").addEventListener("click", () => {
+        reg.waiting?.postMessage({ type: "SKIP_WAITING" });
+        d.remove();
+      });
+      document.body.appendChild(d);
+    };
+    try {
+      const reg = await navigator.serviceWorker.register("./sw.js");
+      if (reg.waiting) updateReady(reg);
+      reg.addEventListener("updatefound", () => {
+        const nw = reg.installing;
+        nw?.addEventListener("statechange", () => {
+          if (nw.state === "installed" && navigator.serviceWorker.controller) updateReady(reg);
+        });
+      });
+    } catch {}
+  });
 }
 
 // شريط ثابت يُعلم المستخدم أن البيانات قد تكون قديمة أثناء انقطاع الإنترنت

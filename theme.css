@@ -836,3 +836,13 @@ a, button { transition: color var(--dur) var(--ease), background var(--dur) var(
   mix-blend-mode: normal;
   -webkit-mask-image: none; mask-image: none;
 }
+
+/* v5.5 | شريط تحديث التطبيق (Service Worker) */
+.update-bar {
+  position: fixed; inset-inline: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 60; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  max-width: 520px; margin: 0 auto; padding: 10px 14px;
+  background: var(--ink); color: #fff; border-radius: var(--r-md);
+  box-shadow: var(--elev-2); font-size: var(--fs-sm); font-weight: 600;
+}
+.update-bar .btn { width: auto; min-height: 34px; padding: 5px 14px; background: #fff; color: var(--ink); }
