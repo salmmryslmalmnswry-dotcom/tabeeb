@@ -1161,3 +1161,6 @@ body.swupd-open {
 /* مساحة أكبر لاسم المستخدم/الدور في هيدر اللوحات على الجوال */
 .top.ptop .brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top.ptop .who-name { max-width: 55vw; }
+
+/* خاصية hidden يجب أن تفوز على أي display في الأنماط القديمة */
+[hidden] { display: none !important; }
