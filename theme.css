@@ -1091,3 +1091,14 @@ body.swupd-open {
   position: absolute; inset-inline-start: 0; top: 0; overflow: hidden; pointer-events: none;
 }
 .stars.avg .stars-fg svg { fill: #E0A32E; flex: none; }
+
+/* ===== v6.4 | الغلاف البديل يعرض شعار المنشأة، ورفع الغلاف ===== */
+.hhero-cover.ph::before { background-image: var(--ph-logo, url("logo-mark.png")); }
+.cover-thumb {
+  width: 128px; height: 72px; object-fit: cover;
+  border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2);
+}
+.cover-thumb.ph {
+  display: grid; place-items: center; color: var(--text-3);
+  font-size: var(--fs-xs); text-align: center;
+}

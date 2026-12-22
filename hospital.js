@@ -115,7 +115,7 @@ export async function renderHospitalAdmin(ctx, profile) {
     return;
   }
 
-  const { data: h0, error: he } = await sb.from("hospitals").select("id,slug,name_ar,description,address,phone,logo_url,lat,lng,working_hours,cancel_policy_hours,status").eq("id", st[0].hospital_id).single();
+  const { data: h0, error: he } = await sb.from("hospitals").select("id,slug,name_ar,description,address,phone,logo_url,cover_urls,lat,lng,working_hours,cancel_policy_hours,status").eq("id", st[0].hospital_id).single();
   if (stale()) return;
   if (h0) setTitle(h0.name_ar);
   if (he || !h0) {
@@ -659,6 +659,10 @@ export async function renderHospitalAdmin(ctx, profile) {
     const hoursText = Object.entries(h.working_hours || {})
       .filter(([, v]) => typeof v === "string").map(([k, v]) => `${k}: ${v}`).join("\n");
     box.innerHTML = `
+    <section class="card"><h2>غلاف المنشأة</h2>
+      <div class="photorow">${h.cover_urls?.[0] ? `<img class="cover-thumb" src="${esc(h.cover_urls[0])}" alt="">` : `<div class="cover-thumb ph">لا يوجد غلاف</div>`}
+      <input type="file" id="hcover" accept="image/jpeg,image/png,image/webp"></div>
+      <span class="mut small-note">صورة أفقية واضحة (الأفضل 16:9)، بحجم أقل من 3 ميجابايت. تظهر أعلى صفحة المنشأة.</span></section>
     <section class="card"><h2>شعار المنشأة</h2>
       <div class="photorow">${h.logo_url ? `<img class="av sq" src="${esc(h.logo_url)}">` : `<div class="av sq">${esc((h.name_ar || "؟").charAt(0))}</div>`}
       <input type="file" id="hlogo" accept="image/jpeg,image/png,image/webp"></div>
@@ -702,6 +706,23 @@ export async function renderHospitalAdmin(ctx, profile) {
         e.target.disabled = false;
       }
     });
+    box.querySelector("#hcover").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.disabled = true;
+      try {
+        const url = await uploadMedia(sb, `${h.id}/cover.jpg`, file);
+        const { error: ue } = await sb.from("hospitals").update({ cover_urls: [url] }).eq("id", h.id);
+        if (ue) throw ue;
+        h.cover_urls = [url];
+        toast("تم تحديث الغلاف");
+        settings(box);
+      } catch (er) {
+        toast(errMsg(er), false);
+        e.target.disabled = false;
+      }
+    });
+
     const f = box.querySelector("#hf");
     const msg = box.querySelector("#hmsg");
 

@@ -710,7 +710,7 @@ export async function renderHospital(ctx, slug) {
     shell(
       ctx,
       `<div class="hhero">
-        ${cover ? `<img class="hhero-cover" src="${esc(cover)}" alt="" loading="eager" decoding="async" fetchpriority="high">` : `<div class="hhero-cover ph" aria-hidden="true"></div>`}
+        ${cover ? `<img class="hhero-cover" src="${esc(cover)}" alt="" loading="eager" decoding="async" fetchpriority="high">` : `<div class="hhero-cover ph"${h.logo_url ? ` style="--ph-logo:url('${esc(safeUrl(h.logo_url))}')"` : ""} aria-hidden="true"></div>`}
       <section class="card hhead">
         <div class="hrow">${avatar(h.logo_url, h.name_ar, "sq big")}
           <div class="grow">
