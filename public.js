@@ -147,14 +147,6 @@ const badge = (status) => {
   return `<span class="badge ${cls}">${label}</span>`;
 };
 
-// متوسط التقييم بدقة: خمس نجوم رمادية + طبقة ملوّنة مقصوصة بنسبة المتوسط (تدعم الأنصاف، وRTL)
-const starsAvg = (avg) => {
-  const v = Math.max(0, Math.min(5, Number(avg) || 0));
-  const one = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.4l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 16.92l-5.3 2.79 1.01-5.9L3.42 9.63l5.93-.86z"/></svg>`;
-  const row = one.repeat(5);
-  return `<span class="stars avg" role="img" aria-label="${v.toFixed(1)} من 5"><span class="stars-bg">${row}</span><span class="stars-fg" style="width:${(v / 5) * 100}%">${row}</span></span>`;
-};
-
 const fee = (v) => (v == null ? "" : `<span class="fee">$${Number(v)}</span>`);
 
 // تقييم بالنجوم: أيقونة مرسومة تُقرأ مرة واحدة، لا خمسة رموز متتابعة
@@ -710,14 +702,14 @@ export async function renderHospital(ctx, slug) {
     shell(
       ctx,
       `<div class="hhero">
-        ${cover ? `<img class="hhero-cover" src="${esc(cover)}" alt="" loading="eager" decoding="async" fetchpriority="high">` : `<div class="hhero-cover ph" aria-hidden="true"></div>`}
+        ${cover ? `<img class="hhero-cover" src="${esc(cover)}" alt="" loading="lazy" decoding="async">` : `<div class="hhero-cover ph" aria-hidden="true"></div>`}
       <section class="card hhead">
         <div class="hrow">${avatar(h.logo_url, h.name_ar, "sq big")}
           <div class="grow">
             <span class="badge off">${esc(FTYPE[h.facility_type] || "منشأة طبية")}</span>
             <h1>${esc(h.name_ar)}</h1>
             ${place ? `<small class="mut">${esc(place)}</small>` : ""}
-            ${avg ? `<div class="hmeta">${starsAvg(avg)}<span class="mut">${avg} · ${revs.length} تقييم</span></div>` : ""}
+            ${avg ? `<div class="hmeta">${stars(Math.round(Number(avg)))}<span class="mut">${avg} · ${revs.length} تقييم</span></div>` : ""}
           </div></div>
         ${h.description ? `<p class="lead">${esc(h.description)}</p>` : ""}
         <div class="qacts">
@@ -808,17 +800,21 @@ export async function renderDoctor(ctx, id) {
 
     shell(
       ctx,
-      `<section class="card dhead">
-        <div class="hrow">${avatar(d.photo_url, d.full_name, "big")}
-          <div class="grow"><h1>${esc(d.full_name)}</h1>
-            <small>${esc(d.specialties?.name_ar || "")}${avg ? ` · ★ ${avg} (${revs.length})` : ""}</small><br>
-            ${badge(st[d.id] || "unavailable")}</div></div>
-        ${qinfo ? `<p class="info livenow" id="dqueue">${queueLine(qinfo)}</p>` : ""}
-        <p class="hlink">يعمل في <a href="#/hospitals/${esc(h.slug)}">${esc(h.name_ar)}</a></p>
-        <div class="qacts">${SHARE_BTN()}</div>
+      `<section class="card dhead doc-hero">
+        <div class="doc-top">${avatar(d.photo_url, d.full_name, "big")}
+          <div class="grow">
+            <span class="badge off">${esc(d.specialties?.name_ar || "طبيب")}</span>
+            <h1>${esc(d.full_name)}</h1>
+            ${avg ? `<div class="hmeta">${stars(Math.round(Number(avg)))}<span class="mut">${avg} · ${revs.length} تقييم</span></div>` : ""}
+            <div class="doc-status">${badge(st[d.id] || "unavailable")}
+              ${qinfo ? `<span class="livenow" id="dqueue">${queueLine(qinfo)}</span>` : ""}</div>
+          </div>
+        </div>
+        <p class="hlink">يعمل في <a href="#/hospitals/${esc(h.slug)}">${esc(h.name_ar)}</a>${h.address ? ` · <span class="mut">${esc(h.address)}</span>` : ""}</p>
         ${tiles ? `<div class="tiles">${tiles}</div>` : ""}
         ${d.qualifications ? `<dl class="facts"><div><dt>المؤهلات</dt><dd>${esc(d.qualifications)}</dd></div></dl>` : ""}
         ${d.bio ? `<p class="lead">${esc(d.bio)}</p>` : ""}
+        <div class="qacts">${SHARE_BTN()}</div>
       </section>
       <section class="card"><h2>مواعيد الدوام</h2>
         ${sched.length ? `<dl class="facts">${sched.map((s) => `<div><dt>${DAYS[s.weekday]}</dt><dd>${SHIFT[s.shift_type] || ""} <bdi dir="ltr">${hhmm(s.start_time)} - ${hhmm(s.end_time)}</bdi></dd></div>`).join("")}</dl>` : `<p class="info mut">لم تُحدد مواعيد الدوام بعد.</p>`}

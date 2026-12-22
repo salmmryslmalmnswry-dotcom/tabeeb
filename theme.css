@@ -1035,13 +1035,12 @@ body.swupd-open {
 .hhead h1 { margin: 4px 0 2px; font-size: clamp(1.35rem, 4vw, 1.9rem); }
 .hmeta { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: var(--fs-sm); }
 .hstats {
-  display: flex; flex-wrap: nowrap; gap: var(--s2); overflow: hidden;
+  display: flex; flex-wrap: wrap; gap: var(--s2);
   margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line);
 }
 .hstats > div {
-  flex: 1 1 0; min-width: 0; text-align: center; padding: 10px 6px;
+  flex: 1 1 80px; text-align: center; padding: 10px;
   background: var(--surface-2); border-radius: var(--r-sm);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .hstats b { display: block; font-size: var(--fs-xl); color: var(--brand); font-variant-numeric: tabular-nums; line-height: 1.2; }
 .hstats span { color: var(--text-2); font-size: var(--fs-xs); }
@@ -1051,11 +1050,21 @@ body.swupd-open {
   .hhero-cover { height: clamp(200px, 30vh, 300px); }
 }
 
-/* نجوم المتوسط (نصفية) */
-.stars.avg { position: relative; display: inline-flex; }
-.stars.avg .stars-bg, .stars.avg .stars-fg { display: inline-flex; gap: 2px; }
-.stars.avg .stars-bg svg { fill: #DDE4EA; flex: none; }
-.stars.avg .stars-fg {
-  position: absolute; inset-inline-start: 0; top: 0; overflow: hidden; pointer-events: none;
+/* ===== v6.3 | صفحة الطبيب ===== */
+.doc-hero .doc-top { display: flex; gap: var(--s4); align-items: flex-start; }
+.doc-hero .av.big { width: 84px; height: 84px; font-size: 2rem; }
+.doc-hero h1 { margin: 6px 0 2px; font-size: clamp(1.3rem, 4vw, 1.75rem); }
+.doc-status { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+.doc-status .livenow { margin: 0; font-size: var(--fs-sm); }
+.hlink { margin: var(--s3) 0 0; color: var(--text-2); font-size: var(--fs-sm); }
+.hlink a { color: var(--brand); font-weight: 600; text-decoration: none; }
+.doc-hero .tiles { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
+.doc-hero .tile {
+  flex: 1 1 90px; text-align: center; padding: 10px;
+  background: var(--surface-2); border-radius: var(--r-sm);
 }
-.stars.avg .stars-fg svg { fill: #E0A32E; flex: none; }
+.doc-hero .tile b { display: block; color: var(--brand); font-size: var(--fs-lg); line-height: 1.3; }
+.doc-hero .tile span { color: var(--text-2); font-size: var(--fs-xs); }
+.doc-hero .facts { margin-top: var(--s4); }
+.doc-hero .qacts { margin-top: var(--s4); }
+@media (min-width: 720px) { .doc-hero .av.big { width: 96px; height: 96px; } }
