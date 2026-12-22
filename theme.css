@@ -1102,3 +1102,17 @@ body.swupd-open {
   display: grid; place-items: center; color: var(--text-3);
   font-size: var(--fs-xs); text-align: center;
 }
+
+/* ===== v6.5 | إصلاحات من المراجعة البصرية الفعلية ===== */
+/* 1) شريط الحجز لا يغطي التذييل: sticky داخل main بدل fixed */
+.cta { position: sticky; bottom: 0; }
+@media (min-width: 720px) { .cta { left: auto; transform: none; } }
+
+/* 2) خلفية صفحات الدخول تغطي الشاشة كلها بدل مستطيل بعرض الحاوية */
+.auth { background: none; isolation: isolate; }
+.auth::after {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(900px 420px at 100% -10%, rgba(14, 138, 148, .12), transparent 60%),
+    radial-gradient(800px 420px at 0% 0%, rgba(27, 95, 170, .12), transparent 55%);
+}
