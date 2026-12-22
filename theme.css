@@ -1149,3 +1149,15 @@ body.swupd-open {
 .av { color: #0A6E76; font-weight: 700; }          /* 4.9:1 على خلفية فيروزية فاتحة */
 .foot-copy { color: var(--text-2); }                /* 5.6:1 على الخلفية */
 .foot-links a { padding-block: 11px; }
+
+/* ===== v6.8 | أزرار رفع الملفات بالعربية بدل عناصر المتصفح الإنجليزية ===== */
+.filein {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.filebtn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; white-space: nowrap; }
+.filein:focus-visible + .filebtn { outline: 3px solid rgba(27, 95, 170, .35); outline-offset: 2px; }
+
+/* مساحة أكبر لاسم المستخدم/الدور في هيدر اللوحات على الجوال */
+.top.ptop .brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top.ptop .who-name { max-width: 55vw; }

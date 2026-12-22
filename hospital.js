@@ -252,7 +252,7 @@ export async function renderHospitalAdmin(ctx, profile) {
       <h2>${d ? "تعديل طبيب" : "إضافة طبيب"}</h2>
       ${d ? `<label>صورة الطبيب
         <div class="photorow">${d.photo_url ? `<img class="av" src="${esc(d.photo_url)}">` : `<div class="av">${esc((d.full_name || "؟").charAt(0))}</div>`}
-        <input type="file" id="dphoto" accept="image/jpeg,image/png,image/webp"></div>
+        <input type="file" id="dphoto" class="filein" accept="image/jpeg,image/png,image/webp"><label for="dphoto" class="btn alt sm filebtn">اختر صورة…</label></div>
         <span class="mut small-note">صورة واضحة للطبيب، بحجم أقل من 3 ميجابايت</span></label>`
         : `<p class="mut">يمكنك إضافة صورة الطبيب بعد حفظه، بالضغط على "تعديل".</p>`}
       <label>الاسم<input name="full_name" value="${esc(v.full_name)}" required></label>
@@ -661,11 +661,11 @@ export async function renderHospitalAdmin(ctx, profile) {
     box.innerHTML = `
     <section class="card"><h2>غلاف المنشأة</h2>
       <div class="photorow">${h.cover_urls?.[0] ? `<img class="cover-thumb" src="${esc(h.cover_urls[0])}" alt="">` : `<div class="cover-thumb ph">لا يوجد غلاف</div>`}
-      <input type="file" id="hcover" accept="image/jpeg,image/png,image/webp"></div>
+      <input type="file" id="hcover" class="filein" accept="image/jpeg,image/png,image/webp"><label for="hcover" class="btn alt sm filebtn">اختر صورة…</label></div>
       <span class="mut small-note">صورة أفقية واضحة (الأفضل 16:9)، بحجم أقل من 3 ميجابايت. تظهر أعلى صفحة المنشأة.</span></section>
     <section class="card"><h2>شعار المنشأة</h2>
       <div class="photorow">${h.logo_url ? `<img class="av sq" src="${esc(h.logo_url)}">` : `<div class="av sq">${esc((h.name_ar || "؟").charAt(0))}</div>`}
-      <input type="file" id="hlogo" accept="image/jpeg,image/png,image/webp"></div>
+      <input type="file" id="hlogo" class="filein" accept="image/jpeg,image/png,image/webp"><label for="hlogo" class="btn alt sm filebtn">اختر صورة…</label></div>
       <span class="mut small-note">صورة مربعة واضحة، بحجم أقل من 3 ميجابايت</span></section>
     <form id="hf" class="card" novalidate>
       <h2>بيانات المنشأة</h2>
