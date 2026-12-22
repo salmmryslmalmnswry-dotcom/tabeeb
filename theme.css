@@ -1019,3 +1019,43 @@ body.swupd-open {
   .fld-actions { grid-column: 1 / -1; }
   #nearmsg { grid-column: 1 / -1; }
 }
+
+/* ===== v6.2 | صفحة المنشأة ===== */
+.hhero { margin-top: var(--s2); }
+.hhero-cover {
+  display: block; width: 100%; height: clamp(150px, 26vh, 240px);
+  object-fit: cover; border-radius: var(--r-lg) var(--r-lg) 0 0;
+}
+.hhero-cover.ph {
+  background:
+    radial-gradient(600px 200px at 80% 0%, rgba(14, 138, 148, .16), transparent 60%),
+    linear-gradient(160deg, var(--brand-soft), var(--surface-2));
+}
+.hhead { border-radius: 0 0 var(--r-lg) var(--r-lg); border-top: 0; margin-top: -10px; position: relative; }
+.hhead h1 { margin: 4px 0 2px; font-size: clamp(1.35rem, 4vw, 1.9rem); }
+.hmeta { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: var(--fs-sm); }
+.hstats {
+  display: flex; flex-wrap: nowrap; gap: var(--s2); overflow: hidden;
+  margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line);
+}
+.hstats > div {
+  flex: 1 1 0; min-width: 0; text-align: center; padding: 10px 6px;
+  background: var(--surface-2); border-radius: var(--r-sm);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hstats b { display: block; font-size: var(--fs-xl); color: var(--brand); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.hstats span { color: var(--text-2); font-size: var(--fs-xs); }
+.hhead .qacts { margin-top: var(--s4); }
+.hhead .facts { margin-top: var(--s4); }
+@media (min-width: 720px) {
+  .hhero-cover { height: clamp(200px, 30vh, 300px); }
+}
+
+/* نجوم المتوسط (نصفية) */
+.stars.avg { position: relative; display: inline-flex; }
+.stars.avg .stars-bg, .stars.avg .stars-fg { display: inline-flex; gap: 2px; }
+.stars.avg .stars-bg svg { fill: #DDE4EA; flex: none; }
+.stars.avg .stars-fg {
+  position: absolute; inset-inline-start: 0; top: 0; overflow: hidden; pointer-events: none;
+}
+.stars.avg .stars-fg svg { fill: #E0A32E; flex: none; }

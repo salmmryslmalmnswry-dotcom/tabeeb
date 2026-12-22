@@ -147,6 +147,14 @@ const badge = (status) => {
   return `<span class="badge ${cls}">${label}</span>`;
 };
 
+// متوسط التقييم بدقة: خمس نجوم رمادية + طبقة ملوّنة مقصوصة بنسبة المتوسط (تدعم الأنصاف، وRTL)
+const starsAvg = (avg) => {
+  const v = Math.max(0, Math.min(5, Number(avg) || 0));
+  const one = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.4l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 16.92l-5.3 2.79 1.01-5.9L3.42 9.63l5.93-.86z"/></svg>`;
+  const row = one.repeat(5);
+  return `<span class="stars avg" role="img" aria-label="${v.toFixed(1)} من 5"><span class="stars-bg">${row}</span><span class="stars-fg" style="width:${(v / 5) * 100}%">${row}</span></span>`;
+};
+
 const fee = (v) => (v == null ? "" : `<span class="fee">$${Number(v)}</span>`);
 
 // تقييم بالنجوم: أيقونة مرسومة تُقرأ مرة واحدة، لا خمسة رموز متتابعة
@@ -701,11 +709,16 @@ export async function renderHospital(ctx, slug) {
 
     shell(
       ctx,
-      `${cover ? `<img class="cover hero-cover" src="${esc(cover)}" alt="">` : ""}
+      `<div class="hhero">
+        ${cover ? `<img class="hhero-cover" src="${esc(cover)}" alt="" loading="eager" decoding="async" fetchpriority="high">` : `<div class="hhero-cover ph" aria-hidden="true"></div>`}
       <section class="card hhead">
         <div class="hrow">${avatar(h.logo_url, h.name_ar, "sq big")}
-          <div class="grow"><h1>${esc(h.name_ar)}</h1>
-            <small>${esc(FTYPE[h.facility_type] || "")}${avg ? ` · ★ ${avg} (${revs.length})` : ""}</small></div></div>
+          <div class="grow">
+            <span class="badge off">${esc(FTYPE[h.facility_type] || "منشأة طبية")}</span>
+            <h1>${esc(h.name_ar)}</h1>
+            ${place ? `<small class="mut">${esc(place)}</small>` : ""}
+            ${avg ? `<div class="hmeta">${starsAvg(avg)}<span class="mut">${avg} · ${revs.length} تقييم</span></div>` : ""}
+          </div></div>
         ${h.description ? `<p class="lead">${esc(h.description)}</p>` : ""}
         <div class="qacts">
           ${h.phone ? `<a class="btn" href="tel:${esc(h.phone)}">اتصال</a>` : ""}
@@ -715,7 +728,12 @@ export async function renderHospital(ctx, slug) {
           ${place ? `<div><dt>العنوان</dt><dd>${esc(place)}</dd></div>` : ""}
           ${h.phone ? `<div><dt>الهاتف</dt><dd><a href="tel:${esc(h.phone)}" dir="ltr">${esc(h.phone)}</a></dd></div>` : ""}
         </dl>` : ""}
-      </section>
+        <div class="hstats">
+          <div><b>${docs.length}</b><span>طبيب</span></div>
+          <div><b>${branches.length}</b><span>فرع</span></div>
+          ${avg ? `<div><b>${avg}</b><span>تقييم</span></div>` : ""}
+        </div>
+      </section></div>
       ${hasMap ? `<section class="card mapcard"><h2>الموقع على الخريطة</h2>
         <div class="map" id="hmap" role="img" aria-label="خريطة موقع ${esc(h.name_ar)}"><p class="mut mapmsg">جارٍ تحميل الخريطة…</p></div>
         <div class="acts">
