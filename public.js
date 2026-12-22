@@ -431,18 +431,26 @@ export async function renderSearch(ctx) {
 
     shell(
       ctx,
-      `<h1 class="sr">البحث عن طبيب أو مستشفى</h1>
-      <div class="tabs">
+      `<div class="page-head">
+        <h1>ابحث عن طبيب أو منشأة</h1>
+        <p class="mut">ابحث بالاسم، أو صفِّ النتائج حسب التخصص والمحافظة.</p>
+      </div>
+      <div class="tabs seg" role="tablist" aria-label="نوع البحث">
         <button type="button" class="tab" data-tab="doctors" aria-pressed="false">أطباء</button>
         <button type="button" class="tab" data-tab="hospitals" aria-pressed="false">مستشفيات</button>
       </div>
-      <form id="sf" class="filters" novalidate>
-        <input name="q" value="${esc(filters.q)}" placeholder="ابحث بالاسم" autocomplete="off">
-        <select name="spec" aria-label="التخصص"><option value="">كل التخصصات</option>${opts(specs, filters.spec)}</select>
-        <select name="city" aria-label="المحافظة"><option value="">كل المحافظات</option>${opts(cities, filters.city)}</select>
-        <button class="ghost near" id="near" type="button" aria-pressed="false">${PIN_ICON}<span data-lbl>الأقرب إليّ</span></button>
+      <form id="sf" class="filters card" novalidate>
+        <label class="fld"><span>الاسم</span>
+          <input name="q" value="${esc(filters.q)}" placeholder="ابحث باسم الطبيب أو المنشأة" autocomplete="off"></label>
+        <label class="fld" data-f="spec"><span>التخصص</span>
+          <select name="spec"><option value="">كل التخصصات</option>${opts(specs, filters.spec)}</select></label>
+        <label class="fld"><span>المحافظة</span>
+          <select name="city"><option value="">كل المحافظات</option>${opts(cities, filters.city)}</select></label>
+        <div class="fld-actions">
+          <button class="ghost near" id="near" type="button" aria-pressed="false">${PIN_ICON}<span data-lbl>الأقرب إليّ</span></button>
+          <button class="linkbtn" id="clr" type="button" hidden>مسح الفلاتر</button>
+        </div>
         <p class="msg" id="nearmsg" role="status"></p>
-        <button class="linkbtn" id="clr" type="button" hidden>مسح الفلاتر</button>
       </form>
       <div id="res"></div>`
     );
@@ -458,7 +466,7 @@ export async function renderSearch(ctx) {
         t.classList.toggle("on", on);
         t.setAttribute("aria-pressed", String(on));
       });
-      f.elements.spec.hidden = filters.tab !== "doctors";
+      f.elements.spec.closest(".fld").hidden = filters.tab !== "doctors";
       const nb = f.querySelector("#near");
       nb.hidden = filters.tab !== "hospitals";
       nb.setAttribute("aria-pressed", String(!!filters.near));
@@ -528,7 +536,8 @@ export async function renderSearch(ctx) {
         const p = await load(0);
         if (my !== seq || stale()) return;
         res.innerHTML = p.count
-          ? `<div class="list">${p.html}</div>${p.more ? `<button class="ghost wide" id="more" type="button" data-next="${p.next}">عرض المزيد</button>` : ""}`
+          ? `<p class="res-count">النتائج: <b>${esc(p.count)}</b></p>
+             <div class="list">${p.html}</div>${p.more ? `<button class="ghost wide" id="more" type="button" data-next="${p.next}">عرض المزيد</button>` : ""}`
           : `<div class="card empty"><p>لا توجد نتائج مطابقة لهذا البحث.</p>
               <button class="ghost" id="clr2" type="button">مسح الفلاتر والبحث من جديد</button></div>`;
         res.querySelector("#clr2")?.addEventListener("click", clearAll);
