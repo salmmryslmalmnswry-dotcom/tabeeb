@@ -1,7 +1,7 @@
 // TABEEB | المرحلة 10: Service Worker — يخزّن ملفات التطبيق (الهيكل) ليعمل عند فتحه دون إنترنت.
 // لا يتدخل في طلبات Supabase (بيانات حيّة). المكتبات والخطوط تُخزَّن وقت التشغيل.
 // غيّر رقم الإصدار عند تحديث الملفات لإجبار المتصفح على تنزيل النسخة الجديدة.
-const CACHE = "tabeeb-shell-v51";
+const CACHE = "tabeeb-shell-v53";
 const CDN_CACHE = "tabeeb-cdn-v1";
 // مكتبات خارجية ثابتة الإصدار وخطوط: نخزنها ليفتح التطبيق دون إنترنت (supabase-js كان يمنع الفتح دون اتصال)
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];

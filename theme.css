@@ -1035,12 +1035,13 @@ body.swupd-open {
 .hhead h1 { margin: 4px 0 2px; font-size: clamp(1.35rem, 4vw, 1.9rem); }
 .hmeta { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: var(--fs-sm); }
 .hstats {
-  display: flex; flex-wrap: wrap; gap: var(--s2);
+  display: flex; flex-wrap: nowrap; gap: var(--s2); overflow: hidden;
   margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line);
 }
 .hstats > div {
-  flex: 1 1 80px; text-align: center; padding: 10px;
+  flex: 1 1 0; min-width: 0; text-align: center; padding: 10px 6px;
   background: var(--surface-2); border-radius: var(--r-sm);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .hstats b { display: block; font-size: var(--fs-xl); color: var(--brand); font-variant-numeric: tabular-nums; line-height: 1.2; }
 .hstats span { color: var(--text-2); font-size: var(--fs-xs); }
@@ -1068,3 +1069,12 @@ body.swupd-open {
 .doc-hero .facts { margin-top: var(--s4); }
 .doc-hero .qacts { margin-top: var(--s4); }
 @media (min-width: 720px) { .doc-hero .av.big { width: 96px; height: 96px; } }
+
+/* نجوم المتوسط (نصفية) */
+.stars.avg { position: relative; display: inline-flex; }
+.stars.avg .stars-bg, .stars.avg .stars-fg { display: inline-flex; gap: 2px; }
+.stars.avg .stars-bg svg { fill: #DDE4EA; flex: none; }
+.stars.avg .stars-fg {
+  position: absolute; inset-inline-start: 0; top: 0; overflow: hidden; pointer-events: none;
+}
+.stars.avg .stars-fg svg { fill: #E0A32E; flex: none; }
