@@ -1116,3 +1116,22 @@ body.swupd-open {
     radial-gradient(900px 420px at 100% -10%, rgba(14, 138, 148, .12), transparent 60%),
     radial-gradient(800px 420px at 0% 0%, rgba(27, 95, 170, .12), transparent 55%);
 }
+
+/* ===== v6.6 | إصلاحات من الجولة البصرية الشاملة ===== */
+/* 1) بريد الدعم الطويل لا يُمزَّق حرفاً وحيداً على الجوال */
+.suprow .grow strong { overflow-wrap: anywhere; word-break: break-word; }
+
+/* 2) أزرار البحث في الرئيسية بسطر واحد وبحجم موحّد */
+.search-box .row2 .btn { padding-inline: 10px; font-size: var(--fs-sm); white-space: nowrap; }
+
+/* 3) على الكمبيوتر: المحافظة وزرّا البحث في صف واحد متوازن */
+@media (min-width: 720px) {
+  .search-box .sb-row + .sb-row { grid-template-columns: .9fr 1.4fr; }
+  .search-box .row2 { grid-column: auto; }
+}
+
+/* على الشاشات الضيقة: الصف كله رابط، فنخفي زر الإجراء ونعطي النص كامل العرض */
+@media (max-width: 430px) {
+  .suprow .supgo { display: none; }
+  .suprow .grow { flex: 1 1 auto; min-width: 0; }
+}
