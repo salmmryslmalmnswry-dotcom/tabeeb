@@ -67,6 +67,8 @@ function header(ctx) {
 
 // روابط «التخصصات / من نحن» تنتقل إلى أقسام الصفحة الرئيسية، وتعمل من أي صفحة
 document.addEventListener("click", (e) => {
+  // إغلاق القائمة الجانبية بعد أي اختيار داخلها
+  if (e.target.closest(".mmenu-body a, .mmenu-body button")) e.target.closest("details")?.removeAttribute("open");
   const b = e.target.closest("[data-scroll]");
   if (!b) return;
   const el = document.getElementById(b.dataset.scroll);

@@ -982,6 +982,7 @@ body.swupd-open {
   .top.pub { gap: var(--s5); }
 }
 @media (max-width: 899px) {
-  .pnav, .pauth { display: none; }
-  .mmenu { display: block; }
+  /* .top nav في styles.css أقوى في الأولوية، لذا نستخدم .top.pub */
+  .top.pub .pnav, .top.pub .pauth { display: none; }
+  .top.pub .mmenu { display: block; }
 }
