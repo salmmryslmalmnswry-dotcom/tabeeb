@@ -1135,3 +1135,17 @@ body.swupd-open {
   .suprow .supgo { display: none; }
   .suprow .grow { flex: 1 1 auto; min-width: 0; }
 }
+
+/* ===== v6.7 | إصلاحات تدقيق إمكانية الوصول (من قياس فعلي في المتصفح) ===== */
+/* أحجام لمس مريحة (≥44px) */
+.top.pub .brand { display: inline-flex; align-items: center; min-height: 44px; }
+.mmenu summary { width: 44px; height: 44px; }
+.mmenu-body .navlink,
+.mmenu-auth .btn, .mmenu-auth .ghost { min-height: 44px; display: flex; align-items: center; }
+.seg .tab { min-height: 44px; }
+.auth .switch { display: flex; align-items: center; justify-content: center; min-height: 44px; }
+
+/* تباين النص (قياس WCAG) */
+.av { color: #0A6E76; font-weight: 700; }          /* 4.9:1 على خلفية فيروزية فاتحة */
+.foot-copy { color: var(--text-2); }                /* 5.6:1 على الخلفية */
+.foot-links a { padding-block: 11px; }
