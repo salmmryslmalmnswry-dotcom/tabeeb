@@ -554,8 +554,9 @@ route();
 // ===================== المرحلة 10: PWA والعمل دون إنترنت =====================
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", async () => {
-    let hadController = !!navigator.serviceWorker.controller;
     let asked = false;
+    let reloaded = false;
+    const reload = () => { if (!reloaded) { reloaded = true; location.reload(); } };
 
     const showBar = (reg, title) => {
       if (document.getElementById("swupd")) return;
@@ -564,23 +565,31 @@ if ("serviceWorker" in navigator) {
       d.className = "update-bar";
       d.innerHTML = `<span></span><button class="btn sm" type="button">إعادة التحميل</button>`;
       d.querySelector("span").textContent = title;
+      const close = () => {
+        d.remove();
+        document.body.classList.remove("swupd-open");
+        document.body.style.removeProperty("--swupd-h");
+      };
       d.querySelector("button").addEventListener("click", () => {
         if (!confirm("قد تفقد ما لم تحفظه. إعادة التحميل الآن؟")) return;
-        if (reg?.waiting) {
-          asked = true;
-          reg.waiting.postMessage({ type: "SKIP_WAITING" });
-          d.remove();
-        } else {
-          location.reload();
-        }
+        const w = reg?.waiting;
+        if (!w) return reload();
+        asked = true;
+        // بلا clients.claim لا تصل controllerchange لهذا التبويب: ننتظر تفعيل النسخة ثم نعيد التحميل
+        w.addEventListener("statechange", () => { if (w.state === "activated") reload(); });
+        w.postMessage({ type: "SKIP_WAITING" });
+        close();
+        setTimeout(reload, 4000); // احتياط إن لم تُطلق حالة التفعيل
       });
+      document.body.classList.add("swupd-open");
       document.body.appendChild(d);
+      // نقيس الارتفاع الفعلي (سطر أو سطران حسب عرض الشاشة) لضبط موضع toast بدقة
+      document.body.style.setProperty("--swupd-h", d.offsetHeight + "px");
     };
 
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (asked) return location.reload(); // التبويب الذي طلب التحديث
-      if (hadController) showBar(null, "تم تحديث التطبيق — أعد التحميل لتفعيله");
-      hadController = true;
+      // احتياط فقط: بعد إزالة claim نادراً ما يحدث، ولا نعيد تحميل إلا التبويب الذي أكّد
+      if (asked) reload();
     });
 
     try {

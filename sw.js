@@ -1,7 +1,7 @@
 // TABEEB | المرحلة 10: Service Worker — يخزّن ملفات التطبيق (الهيكل) ليعمل عند فتحه دون إنترنت.
 // لا يتدخل في طلبات Supabase (بيانات حيّة). المكتبات والخطوط تُخزَّن وقت التشغيل.
 // غيّر رقم الإصدار عند تحديث الملفات لإجبار المتصفح على تنزيل النسخة الجديدة.
-const CACHE = "tabeeb-shell-v45";
+const CACHE = "tabeeb-shell-v46";
 const CDN_CACHE = "tabeeb-cdn-v1";
 // مكتبات خارجية ثابتة الإصدار وخطوط: نخزنها ليفتح التطبيق دون إنترنت (supabase-js كان يمنع الفتح دون اتصال)
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];
@@ -17,10 +17,26 @@ self.addEventListener("install", (e) => {
   e.waitUntil(
     caches.open(CACHE)
       .then((c) => c.addAll(SHELL))
+      // تحقق فعلي بعد النسخ: لا نُثبّت إصداراً بكاش ناقص حتى لو فشل ملف بصمت
+      .then(async () => { if (!(await shellCacheComplete())) throw new Error("SHELL_CACHE_INCOMPLETE"); })
       // فشل ملف واحد (انقطاع أو 404): نحذف الكاش الجزئي ونفشل التثبيت، فتبقى النسخة القديمة سليمة
       .catch(async (err) => { await caches.delete(CACHE); throw err; })
   );
 });
+
+// اسم الإصدار من رقم الكاش (tabeeb-shell-vNN)
+const SHELL_PREFIX = "tabeeb-shell-";
+const shellVersion = (k) => Number((k.match(/-v(\d+)$/) || [])[1] || 0);
+
+// هل اكتمل نسخ كل ملفات الهيكل في كاش هذا الإصدار؟
+// يمنع استخدام إصدار لم يكتمل (مثلاً إن أُغلق المتصفح أثناء التثبيت قبل catch).
+async function shellCacheComplete() {
+  const cache = await caches.open(CACHE);
+  const keys = await cache.keys();
+  const have = new Set(keys.map((r) => new URL(r.url).pathname));
+  const base = new URL(self.registration.scope);
+  return SHELL.every((path) => have.has(new URL(path, base).pathname));
+}
 
 // الصفحة تطلب التفعيل عندما يعرض لها المستخدم «تحديث جديد متاح»
 self.addEventListener("message", (e) => {
@@ -29,9 +45,24 @@ self.addEventListener("message", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== CDN_CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
+    (async () => {
+      // لا نفعّل إصداراً بكاش ناقص: نحذفه ونفشل التفعيل فتبقى النسخة القديمة تعمل
+      if (!(await shellCacheComplete())) {
+        await caches.delete(CACHE);
+        throw new Error("SHELL_CACHE_INCOMPLETE");
+      }
+      const keys = await caches.keys();
+      // نحتفظ بالإصدار الحالي + إصدارين سابقين (لتبويب قديم مفتوح عبر تحديثين) + كاش CDN.
+      // لا يمكن معرفة متى يُغلق التبويب القديم، فالاحتفاظ محدود ومقصود: أبعد من ذلك قد يختلط.
+      const keepPrev = keys
+        .filter((k) => k.startsWith(SHELL_PREFIX) && k !== CACHE)
+        .sort((a, b) => shellVersion(b) - shellVersion(a))
+        .slice(0, 2);
+      await Promise.all(
+        keys.map((k) => (k === CACHE || k === CDN_CACHE || keepPrev.includes(k) ? null : caches.delete(k)))
+      );
+      // لا clients.claim(): التبويبات المفتوحة تبقى على إصدارها القديم حتى تحدّث نفسها
+    })()
   );
 });
 
@@ -55,20 +86,23 @@ self.addEventListener("fetch", (e) => {
 
   if (req.mode === "navigate") {
     // فتح الرابط مباشرة (مثل إعادة تحميل الصفحة): جرّب الشبكة أولاً، وإلا اعرض النسخة المخزنة
-    e.respondWith(fetch(req).catch(() => caches.match("./index.html")));
+    e.respondWith(fetch(req).catch(() => caches.open(CACHE).then((c) => c.match("./index.html"))));
     return;
   }
 
   e.respondWith(
-    caches.match(req).then((cached) => {
-      const fetchNew = fetch(req)
-        .then((res) => {
-          if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()));
-          return res;
-        })
-        .catch(() => cached);
-      return cached || fetchNew; // الملفات المخزنة تظهر فوراً، وتتحدث في الخلفية لزيارة لاحقة
-    })
+    // نبحث في كاش هذا الإصدار فقط: لا نخدم ملفات إصدار آخر لتبويب يعمل بنسخة قديمة
+    caches.open(CACHE).then((cache) =>
+      cache.match(req).then((cached) => {
+        const fetchNew = fetch(req)
+          .then((res) => {
+            if (res.ok) cache.put(req, res.clone());
+            return res;
+          })
+          .catch(() => cached);
+        return cached || fetchNew; // الملفات المخزنة تظهر فوراً، وتتحدث في الخلفية لزيارة لاحقة
+      })
+    )
   );
 });
 

@@ -846,3 +846,12 @@ a, button { transition: color var(--dur) var(--ease), background var(--dur) var(
   box-shadow: var(--elev-2); font-size: var(--fs-sm); font-weight: 600;
 }
 .update-bar .btn { width: auto; min-height: 34px; padding: 5px 14px; background: #fff; color: var(--ink); }
+
+/* v5.6 | مواضع شريط التحديث: لا يغطي شريط المريض السفلي ولا يتداخل مع toast
+   نستخدم صنف body يضيفه app.js (يعمل في كل المتصفحات، دون الحاجة إلى :has). */
+/* الارتفاع الحقيقي لشريط التحديث يقيسه app.js ويضعه في --swupd-h (احتياط: 56px).
+   شريط التنقل السفلي 58px، بينه وبين شريط التحديث 14px، وبينه وبين toast 8px. */
+body.swupd-open .update-bar { bottom: calc(58px + 14px + env(safe-area-inset-bottom, 0px)); }
+body.swupd-open {
+  --toast-bottom: calc(58px + 14px + var(--swupd-h, 56px) + 8px + env(safe-area-inset-bottom, 0px));
+}
