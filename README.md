@@ -25,7 +25,7 @@ python3 -m http.server 8080
 |---|---|
 | `index.html` | نقطة الدخول، سياسة الأمان CSP، وسوم المشاركة |
 | `app.js` | المصادقة، التوجيه، الأدوار، شريط انقطاع الاتصال |
-| `public.js` | الدليل العام: الرئيسية، البحث، صفحة المنشأة، صفحة الطبيب |
+| `public.js` | الدليل العام: الرئيسية، البحث، صفحة المنشأة، صفحة الطبيب، صفحة الدعم والتواصل |
 | `patient.js` | لوحة المريض ومعالج الحجز |
 | `hospital.js` | لوحة إدارة المنشأة: الأطباء، النوبات، الحجوزات، الملف |
 | `reception.js` | الاستقبال: مسح QR، تسجيل الحضور، الطابور، شاشة الانتظار |
@@ -36,11 +36,12 @@ python3 -m http.server 8080
 | `idb.js` | تخزين محلي (IndexedDB) وطابور حضور دون إنترنت |
 | `sw.js` | Service Worker: العمل دون إنترنت وتحديث الملفات |
 | `styles.css` ثم `theme.css` | الأنماط، ثم طبقة الهوية البصرية فوقها |
-| `config.js` | رابط Supabase والمفتاح العام ومفتاح VAPID |
+| `config.js` | رابط Supabase والمفتاح العام ومفتاح VAPID وبيانات التواصل مع الدعم |
 | `security-fixes.sql` | إصلاحات صرامة الصلاحيات (RLS) المطبقة |
 | `policies-backup.sql` | نسخة السياسات قبل الإصلاح، للرجوع |
 | `subscription-requests.sql` | طلبات الاشتراك وسندات الدفع: الجدول والدوال ومجلد التخزين |
 | `yemen-districts.sql` | مديريات اليمن الـ335 موزّعة على المحافظات الـ22، آمن للتشغيل أكثر من مرة |
+| `queue-notifications.sql` | إشعارات الدور للمريض (حضور/أنت التالي/حان دورك/انتهى) ومؤشر «الطبيب معه مريض الآن» |
 | `_dev/preview.html` | معاينة بصرية للمكونات (ليست جزءاً من الموقع) |
 
 قاعدة البيانات على Supabase، والحماية الكاملة في سياسات RLS وليس في الواجهة.
@@ -63,7 +64,7 @@ python3 -m http.server 8080
 
 ```
 book_appointment, reschedule_appointment, cancel_appointment, shift_free_slots,
-check_in, display_queue, my_queue_status, app_now, set_queue_status,
+check_in, display_queue, my_queue_status, app_now, set_queue_status, doctor_queue_info, doctors_queue_info,
 doctor_availability, doctors_public_status, set_doctor_live_status, mark_doctor_absent,
 mark_no_show, generate_shifts, regenerate_qr_token, add_staff, remove_staff,
 request_hospital_registration, owner_create_hospital, owner_set_hospital_status,

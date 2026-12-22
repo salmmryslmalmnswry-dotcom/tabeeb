@@ -45,17 +45,52 @@ async function must(p) {
 }
 
 function header(ctx) {
+  const links = `
+    <a class="navlink" href="#/">الرئيسية</a>
+    <a class="navlink" href="#/search">المستشفيات والعيادات</a>
+    <a class="navlink" href="#/search">الأطباء</a>
+    <button class="navlink" type="button" data-scroll="specs">التخصصات</button>
+    <button class="navlink" type="button" data-scroll="about">من نحن</button>`;
+  const auth = ctx.session
+    ? `<a class="btn sm" href="#/app">حسابي</a>`
+    : `<a class="ghost sm" href="#/login">تسجيل الدخول</a><a class="btn sm" href="#/register">إنشاء حساب</a>`;
   return `<header class="top pub">
     <a class="brand" href="#/">TABEEB | طبيب</a>
-    <nav>${ctx.session ? `<a class="navlink" href="#/app">حسابي</a>` : `<a class="navlink" href="#/login">دخول</a>`}</nav>
+    <nav class="pnav">${links}</nav>
+    <div class="pauth">${auth}</div>
+    <details class="mmenu">
+      <summary aria-label="القائمة"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+      <div class="mmenu-body">${links}<div class="mmenu-auth">${auth}</div></div>
+    </details>
   </header>`;
 }
+
+// روابط «التخصصات / من نحن» تنتقل إلى أقسام الصفحة الرئيسية، وتعمل من أي صفحة
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-scroll]");
+  if (!b) return;
+  const el = document.getElementById(b.dataset.scroll);
+  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  else location.hash = "#/";
+});
 
 const SKELETON = `<div class="skel" aria-busy="true" aria-label="جارٍ التحميل"><i class="h"></i><i></i><i></i><i></i></div>`;
 
 const FOOTER = `<footer class="foot">
-  <a href="#/support">الدعم والتواصل</a> · <a href="privacy.html">سياسة الخصوصية</a> · <a href="terms.html">شروط الاستخدام</a>
-  <p><bdi dir="ltr">© 2026 TABEEB</bdi></p></footer>`;
+  <div class="foot-top">
+    <div class="foot-brand">
+      <span class="brand">TABEEB | طبيب</span>
+      <p>دليلك الطبي في اليمن: المستشفيات والعيادات والأطباء، وحجز المواعيد وتتبّع الدور في مكان واحد.</p>
+    </div>
+    <nav class="foot-links" aria-label="روابط التذييل">
+      <a href="#/">الرئيسية</a>
+      <a href="#/search">البحث</a>
+      <a href="#/support">الدعم والتواصل</a>
+      <a href="privacy.html">سياسة الخصوصية</a>
+      <a href="terms.html">شروط الاستخدام</a>
+    </nav>
+  </div>
+  <p class="foot-copy"><bdi dir="ltr">© 2026 TABEEB</bdi></p></footer>`;
 
 function shell(ctx, inner) {
   ctx.app.innerHTML =
@@ -267,17 +302,29 @@ const section = (title, html) => (html ? `<h2 class="sec">${title}</h2>${html}` 
 // =====================================================================
 // الرئيسية
 // =====================================================================
+const SP_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v5a6 6 0 0 0 12 0V3"/><path d="M12 14v3a4 4 0 0 0 8 0v-2"/><circle cx="20" cy="12" r="2"/></svg>`;
+const FEATURES = [
+  ["ابحث بسهولة", "اعثر على الطبيب أو المنشأة حسب التخصص والمدينة.",
+   `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>`],
+  ["احجز موعدك", "اختر اليوم والنوبة والوقت المناسب من المواعيد المتاحة.",
+   `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>`],
+  ["تابع دورك", "شاهد رقم دورك وعدد المنتظرين قبلك لحظة بلحظة.",
+   `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`],
+  ["إشعارات فورية", "تصلك تنبيهات الحجز وتحديثات دورك في الطابور.",
+   `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 17v-6a6 6 0 1 1 12 0v6l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>`],
+];
+
 export async function renderHome(ctx) {
   const { sb, stale } = ctx;
   setTitle("");
   shell(ctx, SKELETON);
   try {
-    const [specs, cities, featured, ads, grouped] = await Promise.all([
+    const [specs, cities, hospitals, ads, grouped] = await Promise.all([
       cachedRef(sb, "specs", "specialties", "id,name_ar"),
       cachedRef(sb, "cities", "cities", "id,name_ar"),
       must(
         sb.from("hospitals").select("id,slug,name_ar,facility_type,logo_url,cover_urls,is_featured,cities(name_ar),areas(name_ar)")
-          .eq("status", "active").eq("is_featured", true).limit(8)
+          .eq("status", "active").order("is_featured", { ascending: false }).order("created_at", { ascending: false }).limit(8)
       ),
       publicAds(sb),
       doctorsByStatuses(sb, ["on_duty_now", "available"], 8),
@@ -288,30 +335,57 @@ export async function renderHome(ctx) {
     if (stale()) return;
 
     const cityOpts = cities.map((c) => `<option value="${c.id}">${esc(c.name_ar)}</option>`).join("");
-    const chips = specs.map((s) => `<a class="chip" href="#/search" data-spec="${s.id}">${esc(s.name_ar)}</a>`).join("");
+    const specOpts = specs.map((x) => `<option value="${x.id}">${esc(x.name_ar)}</option>`).join("");
+    const specCards = specs.map((x) => `<a class="spec" href="#/search" data-spec="${x.id}">${SP_ICON}<span>${esc(x.name_ar)}</span></a>`).join("");
     const list = (arr) => `<div class="list">${arr.join("")}</div>`;
-
-    const body =
-      section("المستشفيات والعيادات المميزة", featured.length ? list(featured.map(hospitalCard)) : "") +
-      section("الأطباء المناوبون الآن", duty.length ? list(duty.map((x) => doctorCard(x.d, x.status, qmap[x.d.id]))) : "") +
-      section("متاحون للحجز", avail.length ? list(avail.map((x) => doctorCard(x.d, x.status, qmap[x.d.id]))) : "") +
-      section("الإعلانات والعروض الطبية", ads.length ? `<div class="ads">${ads.map(adCard).join("")}</div>` : "");
 
     shell(
       ctx,
-      `<section class="hero2">
-        <h1>كل الأطباء والمستشفيات... في مكان واحد</h1>
-        <form id="hs">
-          <input name="q" placeholder="ابحث عن طبيب أو مستشفى" autocomplete="off">
-          <select name="city" aria-label="المحافظة"><option value="">كل المحافظات</option>${cityOpts}</select>
-          <div class="row2">
-            <button class="btn" name="tab" value="doctors">بحث عن طبيب</button>
-            <button class="btn alt" name="tab" value="hospitals">بحث عن مستشفى</button>
-          </div>
-        </form>
+      `<section class="hero-home">
+        <div class="hero-home-txt">
+          <span class="eyebrow">منصة طبية يمنية</span>
+          <h1>رعايتك الصحية تبدأ من هنا</h1>
+          <p class="hero-lead">اكتشف الأطباء والمنشآت الطبية، واعثر على الموعد المناسب لك بسهولة.</p>
+          <form id="hs" class="search-box">
+            <div class="sb-row">
+              <input name="q" placeholder="ابحث باسم الطبيب أو المستشفى" autocomplete="off" aria-label="كلمة البحث">
+              <select name="spec" aria-label="التخصص"><option value="">كل التخصصات</option>${specOpts}</select>
+            </div>
+            <div class="sb-row">
+              <select name="city" aria-label="المحافظة"><option value="">كل المحافظات</option>${cityOpts}</select>
+              <div class="row2">
+                <button class="btn" name="tab" value="doctors" type="submit">بحث عن طبيب</button>
+                <button class="btn alt" name="tab" value="hospitals" type="submit">بحث عن مستشفى</button>
+              </div>
+            </div>
+          </form>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <img class="hero-mark" src="logo-mark.png" alt="" decoding="async">
+          <span class="pulse-line"></span>
+        </div>
       </section>
-      ${section("التخصصات الطبية", `<div class="chips scroll">${chips}</div>`)}
-      ${body || `<div class="card empty"><p>لا توجد منشآت منشورة بعد. تابعنا قريباً.</p></div>`}`
+
+      <section class="home-sec" id="specs">
+        <div class="sec-head"><h2 class="sec">التخصصات الطبية</h2><a class="small" href="#/search">عرض الكل</a></div>
+        ${specCards ? `<div class="spec-grid">${specCards}</div>` : `<p class="mut">لا توجد تخصصات منشورة بعد.</p>`}
+      </section>
+
+      <section class="home-sec" id="hospitals">
+        <div class="sec-head"><h2 class="sec">المستشفيات والعيادات</h2><a class="small" href="#/search">عرض الكل</a></div>
+        ${hospitals.length ? list(hospitals.map(hospitalCard)) : `<div class="card empty"><p>لا توجد منشآت منشورة بعد.</p></div>`}
+      </section>
+
+      ${duty.length ? `<section class="home-sec"><h2 class="sec">الأطباء المناوبون الآن</h2>${list(duty.map((x) => doctorCard(x.d, x.status, qmap[x.d.id])))}</section>` : ""}
+      ${avail.length ? `<section class="home-sec"><h2 class="sec">متاحون للحجز</h2>${list(avail.map((x) => doctorCard(x.d, x.status, qmap[x.d.id])))}</section>` : ""}
+      ${ads.length ? `<section class="home-sec"><h2 class="sec">الإعلانات والعروض الطبية</h2><div class="ads">${ads.map(adCard).join("")}</div></section>` : ""}
+
+      <section class="about-band" id="about">
+        <h2 class="sec">لماذا طبيب؟</h2>
+        <div class="feat-grid">
+          ${FEATURES.map(([t, d, ic]) => `<div class="feat"><span class="feat-ic">${ic}</span><strong>${t}</strong><p>${d}</p></div>`).join("")}
+        </div>
+      </section>`
     );
 
     const f = ctx.app.querySelector("#hs");
@@ -320,11 +394,11 @@ export async function renderHome(ctx) {
       const v = Object.fromEntries(new FormData(f));
       filters.q = v.q || "";
       filters.city = v.city || "";
-      filters.spec = "";
+      filters.spec = v.spec || "";
       filters.tab = e.submitter?.value === "hospitals" ? "hospitals" : "doctors";
       location.hash = "#/search";
     });
-    ctx.app.querySelectorAll(".chip").forEach((a) =>
+    ctx.app.querySelectorAll("[data-spec]").forEach((a) =>
       a.addEventListener("click", () => {
         filters.spec = a.dataset.spec;
         filters.q = "";

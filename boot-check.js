@@ -1,6 +1,7 @@
 // TABEEB | فحص الإقلاع: يمنع بقاء الشاشة عالقة على «جارٍ التحميل…»
-// ويعرض سبب الفشل الحقيقي إن تعذر تحميل التطبيق.
+// ويعرض سبب الفشل الحقيقي إن تعذر تحميل التطبيق أو تعطل التوجيه.
 const app = document.getElementById("app");
+const loading = () => !!app && !!app.querySelector(".loading");
 
 function showError(detail) {
   if (!app) return;
@@ -14,11 +15,17 @@ function showError(detail) {
 }
 
 const timer = setTimeout(() => {
-  if (app && app.querySelector(".loading")) showError("تأخر تحميل التطبيق أكثر من المتوقع.");
-}, 12000);
+  if (loading()) showError("تأخر تحميل التطبيق أكثر من المتوقع (تعذر جلب أحد الملفات أو مكتبة CDN).");
+}, 8000);
 
 import("./app.js")
-  .then(() => clearTimeout(timer))
+  .then(() => {
+    clearTimeout(timer);
+    // التطبيق حُمّل لكن التوجيه لم يرسم شيئاً: نكشفها بدل التعليق
+    setTimeout(() => {
+      if (loading()) showError("حُمّل التطبيق لكن التوجيه لم يكتمل (تحقق من الاتصال بـ Supabase).");
+    }, 6000);
+  })
   .catch((e) => {
     clearTimeout(timer);
     showError(e?.message || e);
