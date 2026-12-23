@@ -1195,3 +1195,6 @@ body.swupd-open #prompts {
 @media (min-width: 720px) {
   #prompts { inset-inline: auto; left: 50%; transform: translateX(-50%); width: 100%; }
 }
+
+/* حالة رفع سند الاشتراك */
+.receipt-state { display: block; margin-top: 6px; font-weight: 600; color: var(--ok); }

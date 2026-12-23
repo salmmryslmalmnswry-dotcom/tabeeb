@@ -858,7 +858,11 @@ export async function renderHospitalAdmin(ctx, profile) {
   function requestForm(box, plan, onBack) {
     // نحفظ أي باقة فُتح طلبها حتى يعود النموذج بعد أي إعادة تحميل مفاجئة (معرض الصور مثلاً)
     try { sessionStorage.setItem("tabeeb:reqform", String(plan.id)); } catch {}
-    const clearSaved = () => { try { sessionStorage.removeItem("tabeeb:reqform"); } catch {} };
+    const RECEIPT_KEY = "tabeeb:receipt:" + plan.id;
+    const clearSaved = () => {
+      try { sessionStorage.removeItem("tabeeb:reqform"); sessionStorage.removeItem(RECEIPT_KEY); } catch {}
+    };
+    let savedReceipt = (() => { try { return sessionStorage.getItem(RECEIPT_KEY) || ""; } catch { return ""; } })();
     const yearly = Number(plan.price_yearly || 0);
     const monthly = Number(plan.price_monthly || 0);
     setTitle(`طلب باقة ${plan.name_ar}`);
@@ -872,7 +876,8 @@ export async function renderHospitalAdmin(ctx, profile) {
         </select></label>
       <label>سند الدفع
         <input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>
-        <small class="mut">صورة أو PDF، بحد أقصى ${RECEIPT_MAX_MB} ميجابايت.</small></label>
+        <small class="mut">صورة أو PDF، بحد أقصى ${RECEIPT_MAX_MB} ميجابايت.</small>
+        <small class="receipt-state" id="rstate">${savedReceipt ? "تم رفع السند مسبقاً ✅" : ""}</small></label>
       <label>ملاحظة للمالك (اختياري)
         <textarea name="note" rows="2" maxlength="400" placeholder="مثال: حُوّل المبلغ من حساب المنشأة يوم الأحد."></textarea></label>
       <p class="msg" id="rmsg" role="alert"></p>
@@ -880,20 +885,37 @@ export async function renderHospitalAdmin(ctx, profile) {
       <button class="ghost wide" id="rback" type="button">رجوع</button>
     </form>`;
     const rf = box.querySelector("#rf");
+    const stateEl = box.querySelector("#rstate");
+    // رفع فوري عند اختيار الصورة: إن أُعيد تحميل الصفحة بعدها لا تُفقد، لأن المسار محفوظ
+    rf.receipt.addEventListener("change", async () => {
+      const file = rf.receipt.files[0];
+      if (!file) return;
+      if (!RECEIPT_TYPES.includes(file.type)) { stateEl.textContent = "النوع غير مدعوم (JPG/PNG/WebP/PDF)."; return; }
+      if (file.size > RECEIPT_MAX_MB * 1024 * 1024) { stateEl.textContent = `الحجم يتجاوز ${RECEIPT_MAX_MB} ميجابايت.`; return; }
+      stateEl.textContent = "جارٍ رفع السند…";
+      try {
+        savedReceipt = await uploadReceipt(file);
+        try { sessionStorage.setItem(RECEIPT_KEY, savedReceipt); } catch {}
+        stateEl.textContent = "تم رفع السند ✅";
+      } catch (e) {
+        savedReceipt = "";
+        stateEl.textContent = "تعذر رفع السند: " + errMsg(e);
+      }
+    });
     box.querySelector("#rback").addEventListener("click", () => { clearSaved(); onBack(); });
     rf.addEventListener("submit", async (e) => {
       e.preventDefault();
       const msg = box.querySelector("#rmsg");
       const btn = box.querySelector("#rsend");
       const file = rf.receipt.files[0];
-      if (!file) return (msg.textContent = "ارفع صورة سند الدفع أولاً.");
-      if (!RECEIPT_TYPES.includes(file.type)) return (msg.textContent = "السند يجب أن يكون صورة JPG أو PNG أو WebP أو ملف PDF.");
-      if (file.size > RECEIPT_MAX_MB * 1024 * 1024) return (msg.textContent = `حجم السند يتجاوز ${RECEIPT_MAX_MB} ميجابايت. اختر ملفاً أصغر.`);
+      if (file && !RECEIPT_TYPES.includes(file.type)) return (msg.textContent = "السند يجب أن يكون صورة JPG أو PNG أو WebP أو ملف PDF.");
+      if (file && file.size > RECEIPT_MAX_MB * 1024 * 1024) return (msg.textContent = `حجم السند يتجاوز ${RECEIPT_MAX_MB} ميجابايت. اختر ملفاً أصغر.`);
+      if (!file && !savedReceipt) return (msg.textContent = "ارفع صورة سند الدفع أولاً.");
       msg.textContent = "";
       btn.disabled = true;
-      btn.textContent = "جارٍ رفع السند…";
+      btn.textContent = file ? "جارٍ رفع السند…" : "جارٍ إرسال الطلب…";
       try {
-        const path = await uploadReceipt(file);
+        const path = file ? await uploadReceipt(file) : savedReceipt;
         const { error } = await sb.rpc("request_subscription", {
           p_hospital_id: h.id,
           p_plan_id: plan.id,
