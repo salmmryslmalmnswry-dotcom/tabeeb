@@ -260,7 +260,6 @@ export async function renderHospitalAdmin(ctx, profile) {
       <label>المؤهلات<input name="qualifications" value="${esc(v.qualifications)}"></label>
       <label>سنوات الخبرة<input name="years_experience" type="number" min="0" inputmode="numeric" value="${esc(v.years_experience)}"></label>
       <label>نبذة تعريفية<input name="bio" value="${esc(v.bio)}"></label>
-      <label>سعر الكشف ($)<input name="consultation_fee" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(v.consultation_fee)}"></label>
       <label>مدة الكشف بالدقائق (5 إلى 240)<input name="consultation_minutes" type="number" min="5" max="240" inputmode="numeric" value="${esc(v.consultation_minutes)}" required></label>
       <label>الحد الأقصى للمرضى يومياً<input name="max_daily_patients" type="number" min="1" inputmode="numeric" value="${esc(v.max_daily_patients)}" required></label>
       <label class="chk"><input type="checkbox" name="is_active" ${v.is_active ? "checked" : ""}> الطبيب فعّال</label>
@@ -304,7 +303,6 @@ export async function renderHospitalAdmin(ctx, profile) {
         qualifications: x.qualifications?.trim() || null,
         years_experience: x.years_experience === "" ? null : Number(x.years_experience),
         bio: x.bio?.trim() || null,
-        consultation_fee: x.consultation_fee === "" ? null : Number(x.consultation_fee),
         consultation_minutes: mins,
         max_daily_patients: maxd,
         is_active: !!x.is_active,
