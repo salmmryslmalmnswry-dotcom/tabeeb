@@ -48,10 +48,26 @@ function toast(text, ok = true) {
   setTimeout(() => d.remove(), 2800);
 }
 
+// التبويب المفتوح: يُحفظ في الرابط أيضاً فيبقى بعد أي إعادة تحميل قسرية
+const readTab = (key, def, valid) => {
+  try {
+    const t = new URLSearchParams(location.search).get("tab") || sessionStorage.getItem(key);
+    return valid.includes(t) ? t : def;
+  } catch { return def; }
+};
+const saveTab = (key, t) => {
+  try { sessionStorage.setItem(key, t); } catch {}
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set("tab", t);
+    history.replaceState(null, "", u);
+  } catch {}
+};
+
 export async function renderOwnerPanel(ctx, profile) {
   const { sb, app, stale, logout } = ctx;
   const TAB_KEY = "tabeeb:tab:owner";
-  let tab = (() => { try { const t = sessionStorage.getItem(TAB_KEY); return TABS.some(([k]) => k === t) ? t : "home"; } catch { return "home"; } })();
+  let tab = readTab(TAB_KEY, "home", TABS.map(([k]) => k));
   let seq = 0;
 
   function draw() {
@@ -62,7 +78,7 @@ export async function renderOwnerPanel(ctx, profile) {
     <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}" aria-pressed="${k === tab}">${l}</button>`).join("")}</div>
     <main class="wrap" id="tabc"></main>`;
     app.querySelector("#out").addEventListener("click", logout);
-    app.querySelectorAll(".tb").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; try { sessionStorage.setItem(TAB_KEY, tab); } catch {} draw(); }));
+    app.querySelectorAll(".tb").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; saveTab(TAB_KEY, tab); draw(); }));
     show();
   }
 

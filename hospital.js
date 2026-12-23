@@ -98,6 +98,22 @@ function toast(text, ok = true) {
   setTimeout(() => d.remove(), 2800);
 }
 
+// التبويب المفتوح: يُحفظ في الرابط أيضاً فيبقى بعد أي إعادة تحميل قسرية
+const readTab = (key, def, valid) => {
+  try {
+    const t = new URLSearchParams(location.search).get("tab") || sessionStorage.getItem(key);
+    return valid.includes(t) ? t : def;
+  } catch { return def; }
+};
+const saveTab = (key, t) => {
+  try { sessionStorage.setItem(key, t); } catch {}
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set("tab", t);
+    history.replaceState(null, "", u);
+  } catch {}
+};
+
 export async function renderHospitalAdmin(ctx, profile) {
   const { sb, app, stale, logout } = ctx;
   app.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
@@ -126,7 +142,7 @@ export async function renderHospitalAdmin(ctx, profile) {
   let h = h0;
   // استرجاع آخر تبويب بعد أي إعادة تحميل (مثلاً عند فتح معرض الصور على جوال قليل الذاكرة)
   const TAB_KEY = "tabeeb:tab:hospital";
-  let tab = (() => { try { const t = sessionStorage.getItem(TAB_KEY); return TABS.some(([k]) => k === t) ? t : "home"; } catch { return "home"; } })();
+  let tab = readTab(TAB_KEY, "home", TABS.map(([k]) => k));
   let doctorId = null;
   let seq = 0;
   let notesUnread = 0;
@@ -174,7 +190,7 @@ export async function renderHospitalAdmin(ctx, profile) {
     app.querySelectorAll(".tb").forEach((b) =>
       b.addEventListener("click", () => {
         tab = b.dataset.tab;
-        try { sessionStorage.setItem(TAB_KEY, tab); } catch {}
+        saveTab(TAB_KEY, tab);
         draw();
       })
     );

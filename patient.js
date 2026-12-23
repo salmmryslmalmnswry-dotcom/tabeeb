@@ -349,6 +349,22 @@ export async function renderBook(ctx, doctorId, oldId) {
 // =====================================================================
 // لوحة المريض
 // =====================================================================
+// التبويب المفتوح: يُحفظ في الرابط أيضاً فيبقى بعد أي إعادة تحميل قسرية
+const readTab = (key, def, valid) => {
+  try {
+    const t = new URLSearchParams(location.search).get("tab") || sessionStorage.getItem(key);
+    return valid.includes(t) ? t : def;
+  } catch { return def; }
+};
+const saveTab = (key, t) => {
+  try { sessionStorage.setItem(key, t); } catch {}
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set("tab", t);
+    history.replaceState(null, "", u);
+  } catch {}
+};
+
 export async function renderPatient(ctx, profile) {
   setTitle("حسابي");
   const { sb, app, stale, normalizePhone } = ctx;
@@ -364,7 +380,7 @@ export async function renderPatient(ctx, profile) {
   let pollTimer = null;
   const TABS = [["explore", "الرئيسية", ICONS.explore], ["appts", "حجوزاتي", ICONS.appts], ["notes", "الإشعارات", ICONS.notes], ["acct", "حسابي", ICONS.acct]];
   // استرجاع آخر تبويب بعد أي إعادة تحميل مفاجئة
-  try { const t = sessionStorage.getItem("tabeeb:tab:patient"); if (TABS.some(([k]) => k === t)) tab = t; } catch {}
+  tab = readTab("tabeeb:tab:patient", tab, TABS.map(([k]) => k));
 
   function draw() {
     app.innerHTML = `
@@ -381,7 +397,7 @@ export async function renderPatient(ctx, profile) {
       b.addEventListener("click", () => {
         if (b.dataset.tab === "explore") return void (location.hash = "#/");
         tab = b.dataset.tab;
-        try { sessionStorage.setItem("tabeeb:tab:patient", tab); } catch {}
+        saveTab("tabeeb:tab:patient", tab);
         draw();
       })
     );
