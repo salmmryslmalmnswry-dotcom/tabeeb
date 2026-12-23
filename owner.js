@@ -50,7 +50,8 @@ function toast(text, ok = true) {
 
 export async function renderOwnerPanel(ctx, profile) {
   const { sb, app, stale, logout } = ctx;
-  let tab = "home";
+  const TAB_KEY = "tabeeb:tab:owner";
+  let tab = (() => { try { const t = sessionStorage.getItem(TAB_KEY); return TABS.some(([k]) => k === t) ? t : "home"; } catch { return "home"; } })();
   let seq = 0;
 
   function draw() {
@@ -61,7 +62,7 @@ export async function renderOwnerPanel(ctx, profile) {
     <div class="tabbar">${TABS.map(([k, l]) => `<button type="button" class="tb ${k === tab ? "on" : ""}" data-tab="${k}" aria-pressed="${k === tab}">${l}</button>`).join("")}</div>
     <main class="wrap" id="tabc"></main>`;
     app.querySelector("#out").addEventListener("click", logout);
-    app.querySelectorAll(".tb").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; draw(); }));
+    app.querySelectorAll(".tb").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; try { sessionStorage.setItem(TAB_KEY, tab); } catch {} draw(); }));
     show();
   }
 

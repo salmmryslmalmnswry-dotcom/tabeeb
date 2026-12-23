@@ -200,7 +200,7 @@ export async function renderBook(ctx, doctorId, oldId) {
           <div class="grow">
             <h2>${esc(d.full_name)}${d.live_status === "on_duty" ? ` <span class="badge ok">مناوب الآن</span>` : ""}</h2>
             <small class="mut">${esc(d.specialties?.name_ar || "")} · ${esc(d.hospitals.name_ar)}</small>
-            <p class="info">${d.consultation_fee != null ? `سعر الكشف: <bdi dir="ltr">$${Number(d.consultation_fee)}</bdi>` : ""}${d.consultation_minutes ? ` · مدة الكشف ${esc(d.consultation_minutes)} دقيقة` : ""}</p>
+            ${d.consultation_minutes ? `<p class="info">مدة الكشف ${esc(d.consultation_minutes)} دقيقة</p>` : ""}
           </div>
         </div>
         ${d.hospitals.address ? `<p class="info mut">📍 ${esc(d.hospitals.address)}${hMap}</p>` : ""}
@@ -363,6 +363,8 @@ export async function renderPatient(ctx, profile) {
   let seq = 0;
   let pollTimer = null;
   const TABS = [["explore", "الرئيسية", ICONS.explore], ["appts", "حجوزاتي", ICONS.appts], ["notes", "الإشعارات", ICONS.notes], ["acct", "حسابي", ICONS.acct]];
+  // استرجاع آخر تبويب بعد أي إعادة تحميل مفاجئة
+  try { const t = sessionStorage.getItem("tabeeb:tab:patient"); if (TABS.some(([k]) => k === t)) tab = t; } catch {}
 
   function draw() {
     app.innerHTML = `
@@ -379,6 +381,7 @@ export async function renderPatient(ctx, profile) {
       b.addEventListener("click", () => {
         if (b.dataset.tab === "explore") return void (location.hash = "#/");
         tab = b.dataset.tab;
+        try { sessionStorage.setItem("tabeeb:tab:patient", tab); } catch {}
         draw();
       })
     );

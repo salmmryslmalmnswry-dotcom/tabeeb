@@ -124,7 +124,9 @@ export async function renderHospitalAdmin(ctx, profile) {
   }
 
   let h = h0;
-  let tab = "home";
+  // استرجاع آخر تبويب بعد أي إعادة تحميل (مثلاً عند فتح معرض الصور على جوال قليل الذاكرة)
+  const TAB_KEY = "tabeeb:tab:hospital";
+  let tab = (() => { try { const t = sessionStorage.getItem(TAB_KEY); return TABS.some(([k]) => k === t) ? t : "home"; } catch { return "home"; } })();
   let doctorId = null;
   let seq = 0;
   let notesUnread = 0;
@@ -172,6 +174,7 @@ export async function renderHospitalAdmin(ctx, profile) {
     app.querySelectorAll(".tb").forEach((b) =>
       b.addEventListener("click", () => {
         tab = b.dataset.tab;
+        try { sessionStorage.setItem(TAB_KEY, tab); } catch {}
         draw();
       })
     );
