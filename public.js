@@ -209,22 +209,13 @@ function doctorCard(d, status, q) {
 
 function hospitalCard(h) {
   const place = [h.cities?.name_ar, h.areas?.name_ar].filter(Boolean).join("، ");
-  const cover = safeUrl((h.cover_urls || [])[0]);
   const km = h._km != null ? `<span class="badge off">${h._km < 1 ? "أقل من 1" : Math.round(h._km)} كم</span>` : "";
-  // بدون صورة غلاف: بطاقة مدمجة (لا نهدر مساحة بمربع فارغ)
-  if (!cover) {
-    return `<a class="dcard" href="#/hospitals/${esc(h.slug)}">
-      ${avatar(h.logo_url, h.name_ar, "sq")}
-      <div class="grow"><strong>${esc(h.name_ar)}</strong>
-        <small>${esc(FTYPE[h.facility_type] || "")}${place ? " · " + esc(place) : ""}</small>
-        ${km}${h.is_featured ? ` <span class="badge ok">مميز</span>` : ""}</div></a>`;
-  }
-  return `<a class="hcard" href="#/hospitals/${esc(h.slug)}">
-    <div class="hcover"><img src="${esc(cover)}" alt="" loading="lazy" decoding="async">
-      ${h.is_featured ? `<span class="flag">مميز</span>` : ""}</div>
-    <div class="hbody">${avatar(h.logo_url, h.name_ar, "sq")}
-      <div class="grow"><strong>${esc(h.name_ar)}</strong>
-        <small>${esc(FTYPE[h.facility_type] || "")}${place ? " · " + esc(place) : ""}</small></div>${km}</div></a>`;
+  // بطاقة مضغوطة في القوائم: صورة الغلاف تظهر فقط داخل صفحة المنشأة
+  return `<a class="dcard" href="#/hospitals/${esc(h.slug)}">
+    ${avatar(h.logo_url, h.name_ar, "sq")}
+    <div class="grow"><strong>${esc(h.name_ar)}</strong>
+      <small>${esc(FTYPE[h.facility_type] || "")}${place ? " · " + esc(place) : ""}</small>
+      ${km}${h.is_featured ? ` <span class="badge ok">مميز</span>` : ""}</div></a>`;
 }
 
 // المسافة بين نقطتين بالكيلومتر (هافرساين)
