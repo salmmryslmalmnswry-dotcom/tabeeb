@@ -840,6 +840,9 @@ export async function renderHospitalAdmin(ctx, profile) {
   }
 
   function requestForm(box, plan, onBack) {
+    // نحفظ أي باقة فُتح طلبها حتى يعود النموذج بعد أي إعادة تحميل مفاجئة (معرض الصور مثلاً)
+    try { sessionStorage.setItem("tabeeb:reqform", String(plan.id)); } catch {}
+    const clearSaved = () => { try { sessionStorage.removeItem("tabeeb:reqform"); } catch {} };
     const yearly = Number(plan.price_yearly || 0);
     const monthly = Number(plan.price_monthly || 0);
     setTitle(`طلب باقة ${plan.name_ar}`);
@@ -861,7 +864,7 @@ export async function renderHospitalAdmin(ctx, profile) {
       <button class="ghost wide" id="rback" type="button">رجوع</button>
     </form>`;
     const rf = box.querySelector("#rf");
-    box.querySelector("#rback").addEventListener("click", onBack);
+    box.querySelector("#rback").addEventListener("click", () => { clearSaved(); onBack(); });
     rf.addEventListener("submit", async (e) => {
       e.preventDefault();
       const msg = box.querySelector("#rmsg");
@@ -887,6 +890,7 @@ export async function renderHospitalAdmin(ctx, profile) {
           btn.textContent = "إرسال الطلب";
           return (msg.textContent = errMsg(error));
         }
+        clearSaved();
         toast("أُرسل الطلب، بانتظار اعتماد مالك المنصة");
         show();
       } catch (err) {
@@ -1033,6 +1037,13 @@ export async function renderHospitalAdmin(ctx, profile) {
         if (plan) requestForm(box, plan, show);
       })
     );
+    // إن كانت هناك باقة كان طلبها مفتوحاً قبل إعادة تحميل الصفحة، نعيد فتحها
+    try {
+      const pid = sessionStorage.getItem("tabeeb:reqform");
+      const plan = pid && plans.data.find((p) => String(p.id) === pid);
+      if (plan) return requestForm(box, plan, show);
+    } catch {}
+
     box.querySelectorAll("[data-receipt]").forEach((b) =>
       b.addEventListener("click", () => viewReceipt(b.dataset.receipt))
     );
