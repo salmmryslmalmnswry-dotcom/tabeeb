@@ -14,7 +14,12 @@ export const pushSupported = () =>
   "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
 async function currentSub() {
-  const reg = await navigator.serviceWorker.ready;
+  // لا ننتظر SW للأبد: مهلة قصيرة ثم نكمل بلا اشتراك (مهم عند الخروج حتى لا تعلّق الصفحة)
+  const reg = await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise((r) => setTimeout(() => r(null), 3000)),
+  ]);
+  if (!reg) return { reg: null, sub: null };
   return { reg, sub: await reg.pushManager.getSubscription() };
 }
 
@@ -47,6 +52,7 @@ export async function enablePush(sb, userId) {
 }
 
 export async function disablePush(sb) {
+  if (!pushSupported()) return;
   const { sub } = await currentSub();
   if (!sub) return;
   await sb.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
