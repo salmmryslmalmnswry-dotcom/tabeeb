@@ -5,6 +5,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import { renderHome, renderSearch, renderHospital, renderDoctor, renderSupport, renderNotFound } from "./public.js";
 import { flushQueue, cacheClear, queueClear } from "./idb.js";
 import { setTitle } from "./ui.js";
+import { enablePush } from "./push.js";
 
 // لوحات الأدوار تُحمَّل عند الحاجة فقط، فيصل زائر الدليل العام أسرع (أقل كود يُحمَّل عند أول فتح)
 const lazy = (file, name) => (...args) => import(file).then((m) => m[name](...args));
@@ -632,3 +633,81 @@ function toastGlobal(text) {
 
 // محاولة مزامنة أي عمليات حضور معلّقة من زيارة سابقة، فور فتح التطبيق (إن كان متصلاً)
 if (navigator.onLine) flushQueue(sb).then((n) => n && toastGlobal(`تمت مزامنة ${n} عملية حضور كانت محفوظة محلياً`));
+
+// ===================== تنبيهات أول زيارة: الإشعارات وتثبيت التطبيق =====================
+// تظهر مرة واحدة لكل خيار، ويمكن إغلاقها بـ«لاحقاً» فتبقى مخفية.
+const promptHidden = (k) => {
+  try { return localStorage.getItem("tabeeb:prompt:" + k) === "1"; } catch { return true; }
+};
+const hidePrompt = (k) => {
+  try { localStorage.setItem("tabeeb:prompt:" + k, "1"); } catch {}
+  document.querySelector(`.prompt-card[data-kind="${k}"]`)?.remove();
+  // إذا أُغلق التثبيت، نعطي فرصةً لتنبيه الإشعارات (واحد في كل مرة)
+  if (k === "install") setTimeout(() => showNotifyPrompt(), 250);
+};
+const promptHost = () => {
+  let h = document.getElementById("prompts");
+  if (!h) { h = document.createElement("div"); h.id = "prompts"; document.body.appendChild(h); }
+  return h;
+};
+let installEvt = null;
+
+function showPrompt(kind, title, text, actionLabel, onAction) {
+  if (promptHidden(kind) || document.querySelector(`.prompt-card[data-kind="${kind}"]`)) return;
+  if (promptHost().querySelector(".prompt-card")) return; // واحد في كل مرة
+  const el = document.createElement("div");
+  el.className = "prompt-card";
+  el.dataset.kind = kind;
+  el.innerHTML = `<div class="grow"><strong></strong><p></p></div>
+    <div class="prompt-acts"><button class="btn sm" type="button" data-go></button>
+    <button class="ghost sm" type="button" data-later>لاحقاً</button></div>`;
+  el.querySelector("strong").textContent = title;
+  el.querySelector("p").textContent = text;
+  el.querySelector("[data-go]").textContent = actionLabel;
+  el.querySelector("[data-later]").addEventListener("click", () => hidePrompt(kind));
+  el.querySelector("[data-go]").addEventListener("click", async () => {
+    const btn = el.querySelector("[data-go]");
+    btn.disabled = true;
+    try { await onAction(); hidePrompt(kind); } catch { btn.disabled = false; }
+    showInstallPrompt(); // بعد الإشعارات، ربما التثبيت
+  });
+  promptHost().appendChild(el);
+}
+
+function showInstallPrompt() {
+  if (!installEvt) return;
+  try { if (matchMedia("(display-mode: standalone)").matches) return; } catch {}
+  showPrompt(
+    "install",
+    "ثبّت طبيب على جهازك",
+    "افتحه بضغطة واحدة من الشاشة الرئيسية، ويبقى أسرع حتى مع اتصال ضعيف.",
+    "تثبيت التطبيق",
+    async () => {
+      installEvt.prompt();
+      const { outcome } = await installEvt.userChoice;
+      installEvt = null;
+      if (outcome !== "accepted") throw new Error("dismissed");
+    }
+  );
+}
+
+async function showNotifyPrompt() {
+  if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  if (Notification.permission !== "default" || promptHidden("notif")) return;
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return;
+  showPrompt(
+    "notif",
+    "لا تفوّتك مواعيدك",
+    "فعّل الإشعارات لتصلك تنبيهات حجزك ودورك في الطابور حتى والتطبيق مغلق.",
+    "تفعيل الإشعارات",
+    () => enablePush(sb, session.user.id)
+  );
+}
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installEvt = e;
+  showInstallPrompt();
+});
+setTimeout(showNotifyPrompt, 2500);
