@@ -1198,3 +1198,12 @@ body.swupd-open #prompts {
 
 /* حالة رفع سند الاشتراك */
 .receipt-state { display: block; margin-top: 6px; font-weight: 600; color: var(--ok); }
+
+/* ملخص سعة نوبات اليوم في تبويب الحجوزات */
+.shift-caps { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.shift-cap {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-sm); padding: 6px 10px;
+  font-size: var(--fs-xs); font-weight: 600; color: var(--text-2);
+}
+.shift-cap b { color: var(--brand); }

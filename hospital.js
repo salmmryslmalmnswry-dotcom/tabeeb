@@ -516,22 +516,34 @@ export async function renderHospitalAdmin(ctx, profile) {
       }
       list.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
       let q = sb.from("appointments")
-        .select("id,booking_number,appointment_time,status,doctors(full_name),profiles!appointments_patient_id_fkey(full_name)")
+        .select("id,booking_number,appointment_time,status,guest_name,doctors(full_name),profiles!appointments_patient_id_fkey(full_name)")
         .eq("hospital_id", h.id).eq("appointment_date", x.d).order("appointment_time").limit(300);
       if (x.doc) q = q.eq("doctor_id", x.doc);
       if (x.st) q = q.eq("status", x.st);
-      const { data, error } = await q;
+      // مع الحجوزات: سعة نوبات ذلك اليوم (كم محجوز وكم متبقٍ في كل نوبة)
+      let sq = sb.from("doctor_shifts")
+        .select("doctor_id,shift_type,start_time,end_time,booked_count,max_patients,doctors!doctor_shifts_doctor_id_fkey(full_name)")
+        .eq("hospital_id", h.id).eq("shift_date", x.d).order("start_time");
+      if (x.doc) sq = sq.eq("doctor_id", x.doc);
+      const [{ data, error }, { data: shifts }] = await Promise.all([q, sq]);
       if (my !== n || !ok()) return;
       if (error) {
         list.innerHTML = `<div class="card empty"><p>تعذر تحميل الحجوزات.</p></div>`;
         return;
       }
       const c = (st) => data.filter((a) => a.status === st).length;
+      // ملخص السعة: يبيّن للمنشأة كم مسجلاً في اليوم قبل قبول أي حجز جديد
+      const capHtml = shifts && shifts.length
+        ? `<div class="shift-caps">${shifts.map((sh) => {
+            const left = Math.max(0, (sh.max_patients || 0) - (sh.booked_count || 0));
+            return `<span class="shift-cap">${esc(sh.doctors?.full_name || "")} · ${esc(SHIFT[sh.shift_type] || "")} ${hhmm(sh.start_time)}-${hhmm(sh.end_time)} · <b>${sh.booked_count}/${sh.max_patients}</b> · متبقي ${left}</span>`;
+          }).join("")}</div>`
+        : "";
       list.innerHTML = data.length
-        ? `<p class="mut">الإجمالي ${data.length} · مؤكد ${c("confirmed")} · حضر ${c("checked_in") + c("in_consultation") + c("completed")} · ملغى ${c("cancelled")} · لم يحضر ${c("no_show")}</p>` +
+        ? capHtml + `<p class="mut">الإجمالي ${data.length} · مؤكد ${c("confirmed")} · حضر ${c("checked_in") + c("in_consultation") + c("completed")} · ملغى ${c("cancelled")} · لم يحضر ${c("no_show")}</p>` +
           data.map((a) => {
             const [l, cls] = AS[a.status] || [a.status, "off"];
-            return `<div class="card"><strong>${esc(a.profiles?.full_name || "مريض")}</strong>
+            return `<div class="card"><strong>${esc(a.profiles?.full_name || a.guest_name || "مريض")}</strong>
               <small class="mut">${esc(a.doctors?.full_name || "")} · ${hhmm(a.appointment_time)} · <span dir="ltr">${esc(a.booking_number)}</span></small>
               <div><span class="badge ${cls}">${l}</span></div>
               ${a.status === "confirmed" ? `<div class="acts"><button class="ghost sm" data-cx="${esc(a.id)}" type="button">إلغاء الحجز</button></div>` : ""}</div>`;
