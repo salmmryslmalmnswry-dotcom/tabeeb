@@ -124,7 +124,7 @@ export async function renderHospitalAdmin(ctx, profile) {
   if (stale()) return;
 
   if (!st || !st.length) {
-    app.innerHTML = `<header class="top ptop"><div class="who"><span class="brand">TABEEB | طبيب</span></div>
+    app.innerHTML = `<header class="top ptop"><div class="who"><span class="brand">طبيب | TABEEB</span></div>
       <nav><button class="ghost out-btn" id="out" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg> خروج</button></nav></header>
       <main class="wrap"><div class="card empty"><p>حسابك غير مرتبط بمنشأة بعد. تواصل مع مالك المنصة.</p></div></main>`;
     app.querySelector("#out").addEventListener("click", logout);
@@ -388,7 +388,7 @@ export async function renderHospitalAdmin(ctx, profile) {
         <button class="ghost sm" data-delsch="${esc(s.id)}" type="button">حذف</button></div>`).join("") : `<p class="mut">لا يوجد دوام محدد.</p>`}
       <form id="sf" class="sub-form" novalidate>
         <select name="weekday">${DAYS.map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select>
-        <select name="shift_type">${Object.entries(SHIFT).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
+        <select name="shift_type">${["morning", "evening"].map((k) => `<option value="${k}">${SHIFT[k]}</option>`).join("")}</select>
         <label>من<input type="time" name="start" required></label>
         <label>إلى<input type="time" name="end" required></label>
         <label>الحد الأقصى للمرضى في النوبة<input type="number" name="max" min="1" value="20" inputmode="numeric" required></label>
