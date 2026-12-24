@@ -109,6 +109,7 @@ export function mountReception(ctx, box, h) {
   const { sb, profile } = ctx;
   let sub = "checkin";
   let stopScan = null;
+  let todayTimer = null;
   let busy = false;
   const SUBS = [["checkin", "تسجيل الحضور"], ["queue", "الطابور"], ["late", "المتأخرون"], ["docs", "الأطباء"]];
 
@@ -124,6 +125,7 @@ export function mountReception(ctx, box, h) {
   }
 
   function frame() {
+    clearInterval(todayTimer);
     box.innerHTML = `<div class="tabbar sub">${SUBS.map(([k, l]) => `<button type="button" class="tb ${k === sub ? "on" : ""}" data-sub="${k}" aria-pressed="${k === sub}">${l}</button>`).join("")}</div><div id="rc"></div>`;
     box.querySelectorAll("[data-sub]").forEach((b) =>
       b.addEventListener("click", () => {
@@ -290,19 +292,33 @@ export function mountReception(ctx, box, h) {
 
     // قائمة مواعيد اليوم: أسرع طريقة على الكمبيوتر (زر حضور بلا كاميرا ولا باركود)
     let todayRows = [];
+    const AST = {
+      confirmed: ["لم يحضر بعد", "warn"], checked_in: ["حاضر", "ok"], in_consultation: ["قيد الكشف", "ok"],
+      completed: ["مكتمل", "off"], cancelled: ["ملغى", "off"], no_show: ["تم تجاوزه", "off"], rescheduled: ["أُعيدت جدولته", "off"],
+    };
     const drawToday = (q = "") => {
       const list = rc.querySelector("#tlist");
       if (!list) return;
       const v = q.trim().toLowerCase();
       const rows = todayRows.filter((a) => !v ||
         String(a.booking_number || "").toLowerCase().includes(v) ||
-        String(a.profiles?.full_name || "").toLowerCase().includes(v));
-      list.innerHTML = rows.length
-        ? rows.map((a) => `<div class="rowx"><span><b>${esc(a.profiles?.full_name || "مريض")}</b>
-            <small class="mut" dir="ltr">${esc(a.booking_number)}</small>
-            <small class="mut"> ${hhmm(a.appointment_time)} · ${esc(a.doctors?.full_name || "")}</small></span>
-            ${a.status === "checked_in" ? `<span class="badge ok">حضر</span>` : `<button class="btn sm" data-ci="${esc(a.booking_number)}" type="button">حضور</button>`}</div>`).join("")
-        : `<p class="mut">${todayRows.length ? "لا نتيجة للبحث." : "لا توجد مواعيد مؤكدة اليوم."}</p>`;
+        String(a.profiles?.full_name || a.guest_name || "").toLowerCase().includes(v));
+      // إحصاءات اليوم (تبقى المواعيد المنتهية في السجل)
+      const c = (f) => todayRows.filter(f).length;
+      const present = c((a) => ["checked_in", "in_consultation", "completed"].includes(a.status));
+      const stats = `<p class="mut">الإجمالي ${todayRows.length} · حاضر ${present} · لم يحضر ${c((a) => a.status === "confirmed")} · مكتمل ${c((a) => a.status === "completed")} · متجاوز ${c((a) => a.status === "no_show")}</p>`;
+      list.innerHTML = stats + (rows.length
+        ? rows.map((a) => {
+            const qe = Array.isArray(a.queue_entries) ? a.queue_entries[0] : a.queue_entries;
+            const [lbl, cls] = AST[a.status] || [a.status, "off"];
+            const qlbl = qe?.status === "waiting" ? ` · بانتظار الكشف` : qe?.status === "in_consultation" ? ` · يُنادى الآن` : "";
+            return `<div class="rowx"><span><b>${esc(a.profiles?.full_name || a.guest_name || "مريض")}</b>
+              <small class="mut" dir="ltr">${esc(a.booking_number)}</small>
+              <small class="mut"> ${hhmm(a.appointment_time)} · ${esc(a.doctors?.full_name || "")}${qe?.ticket_number ? ` · الدور ${esc(qe.ticket_number)}` : ""}${qlbl}</small></span>
+              <span class="badge ${cls}">${esc(lbl)}</span>
+              ${a.status === "confirmed" ? `<button class="btn sm" data-ci="${esc(a.booking_number)}" type="button">حضور</button>` : ""}</div>`;
+          }).join("")
+        : `<p class="mut">${todayRows.length ? "لا نتيجة للبحث." : "لا توجد مواعيد اليوم."}</p>`);
       list.querySelectorAll("[data-ci]").forEach((b) =>
         b.addEventListener("click", async () => {
           b.disabled = true;
@@ -316,9 +332,8 @@ export function mountReception(ctx, box, h) {
       const { today } = await now();
       const { data, error } = await sb
         .from("appointments")
-        .select(`id,booking_number,appointment_time,status,${PATIENT_FK},doctors(full_name)`)
+        .select(`id,booking_number,appointment_time,status,guest_name,${PATIENT_FK},doctors(full_name),queue_entries(ticket_number,status)`)
         .eq("hospital_id", h.id).eq("appointment_date", today)
-        .in("status", ["confirmed", "checked_in"])
         .order("appointment_time");
       if (!rc.isConnected) return;
       if (error) {
@@ -330,6 +345,8 @@ export function mountReception(ctx, box, h) {
     };
     rc.querySelector("#tsearch").addEventListener("input", (e) => drawToday(e.target.value));
     loadToday();
+    // تحديث تلقائي كل 30 ثانية: تبقى القائمة حيّة بعد كل حضور دون إعادة تحميل
+    todayTimer = setInterval(() => { if (rc.isConnected) loadToday(); }, 30000);
 
     // ---------- حجز مباشر لمريض لا يملك حساباً (اسم + جوال) ----------
     const wf = rc.querySelector("#wf");
@@ -572,7 +589,7 @@ export async function renderReceptionPanel(ctx, profile) {
     .from("hospital_staff").select("hospital_id")
     .eq("user_id", profile.id).eq("is_active", true).limit(1);
   if (stale()) return;
-  const head = (name) => `<header class="top ptop"><div class="who"><span class="brand">${esc(name || "TABEEB | طبيب")}</span>
+  const head = (name) => `<header class="top ptop"><div class="who"><span class="brand">${esc(name || "طبيب | TABEEB")}</span>
     <small class="who-name">موظف استقبال · ${esc(profile.full_name)}</small></div><nav><button class="ghost out-btn" id="out" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg> خروج</button></nav></header>`;
   const out = () => app.querySelector("#out")?.addEventListener("click", logout);
 

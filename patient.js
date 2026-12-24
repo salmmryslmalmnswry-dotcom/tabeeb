@@ -155,7 +155,7 @@ function downloadIcs(name, text) {
 
 export async function renderBook(ctx, doctorId, oldId) {
   const { sb, app, stale, profile } = ctx;
-  const head = `<header class="top"><a class="brand" href="#/">TABEEB | طبيب</a>
+  const head = `<header class="top"><a class="brand" href="#/">طبيب | TABEEB</a>
     <nav><a class="navlink" href="#/app">حجوزاتي</a></nav></header>`;
   setTitle("حجز موعد");
   const shell = (inner) => (app.innerHTML = head + `<main class="wrap">${inner}</main>`);
@@ -385,7 +385,7 @@ export async function renderPatient(ctx, profile) {
   function draw() {
     app.innerHTML = `
     <header class="top ptop">
-      <div class="who"><h1 class="brand">TABEEB | طبيب</h1><small class="who-name">${esc(profile.full_name || "مريض")}</small></div>
+      <div class="who"><h1 class="brand">طبيب | TABEEB</h1><small class="who-name">${esc(profile.full_name || "مريض")}</small></div>
       <nav><button class="ghost out-btn" id="out" type="button">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
         خروج</button></nav>
@@ -552,7 +552,7 @@ export async function renderPatient(ctx, profile) {
         if (!s || !el.isConnected) continue;
         const info = qi?.error ? null : qi?.data;
         el.innerHTML = `<p class="queue"><span class="big">رقم دورك: ${esc(s.ticket_number)}</span><br>
-          ${s.status === "waiting" ? `أمامك: ${esc(s.ahead)} مرضى<br>` : ""}حالة دورك: ${esc(CLOSE[s.closeness] || "")}</p>
+          ${s.status === "waiting" ? `أمامك: ${esc(s.ahead)} مرضى${s.rank ? ` · ترتيبك: ${esc(s.rank)}` : ""}<br>` : ""}حالة دورك: ${esc(CLOSE[s.closeness] || "")}</p>
           ${info ? `<p class="qdoc">${qInfoText(info)}</p>` : ""}`;
         const prev = el.dataset.close;
         if (prev && prev !== s.closeness && ["next", "in_consultation"].includes(s.closeness)) {
