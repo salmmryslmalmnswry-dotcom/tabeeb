@@ -55,7 +55,7 @@ function header(ctx) {
     ? `<a class="btn sm" href="#/app">حسابي</a>`
     : `<a class="ghost sm" href="#/login">تسجيل الدخول</a><a class="btn sm" href="#/register">إنشاء حساب</a>`;
   return `<header class="top pub">
-    <a class="brand" href="#/">TABEEB | طبيب</a>
+    <a class="brand" href="#/">طبيب | TABEEB</a>
     <nav class="pnav">${links}</nav>
     <div class="pauth">${auth}</div>
     <details class="mmenu">
@@ -81,7 +81,7 @@ const SKELETON = `<div class="skel" aria-busy="true" aria-label="جارٍ الت
 const FOOTER = `<footer class="foot">
   <div class="foot-top">
     <div class="foot-brand">
-      <span class="brand">TABEEB | طبيب</span>
+      <span class="brand">طبيب | TABEEB</span>
       <p>دليلك الطبي في اليمن: المستشفيات والعيادات والأطباء، وحجز المواعيد وتتبّع الدور في مكان واحد.</p>
     </div>
     <nav class="foot-links" aria-label="روابط التذييل">
@@ -204,7 +204,7 @@ function doctorCard(d, status, q) {
     ${avatar(d.photo_url, d.full_name)}
     <div class="grow"><strong>${esc(d.full_name)}</strong>
       <small>${esc(sp.name_ar || "")}${h.name_ar ? " · " + esc(h.name_ar) : ""}</small>
-      ${badge(status)}${qHtml}</div>${fee(d.consultation_fee)}</a>`;
+      ${badge(status)}${qHtml}</div></a>`;
 }
 
 function hospitalCard(h) {
@@ -793,7 +793,6 @@ export async function renderDoctor(ctx, id) {
     const avg = revs.length ? (revs.reduce((s, r) => s + r.rating, 0) / revs.length).toFixed(1) : null;
     const tile = (v, l) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
     const tiles =
-      (d.consultation_fee != null ? tile(`<bdi dir="ltr">$${Number(d.consultation_fee)}</bdi>`, "سعر الكشف") : "") +
       (d.years_experience != null ? tile(Number(d.years_experience), "سنوات الخبرة") : "") +
       (d.consultation_minutes ? tile(Number(d.consultation_minutes), "دقيقة للكشف") : "");
 
@@ -821,7 +820,6 @@ export async function renderDoctor(ctx, id) {
       ${revs.length ? section("التقييمات", revs.map((r) => `<div class="card"><div class="revhead">${stars(r.rating)}<small class="mut">${esc(new Date(r.created_at).toLocaleDateString("ar"))}</small></div>${r.comment ? `<p>${esc(r.comment)}</p>` : ""}</div>`).join("")) : ""}
       <div class="cta-gap"></div>
       <div class="cta" role="region" aria-label="الحجز">
-        ${d.consultation_fee != null ? `<div class="cta-fee"><small>سعر الكشف</small><strong><bdi dir="ltr">$${Number(d.consultation_fee)}</bdi></strong></div>` : ""}
         <a class="btn" href="#/book/${esc(d.id)}">احجز موعدًا</a></div>`
     );
     wireShare(ctx, d.full_name);

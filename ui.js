@@ -6,7 +6,7 @@
 // ونُعلن العنوان نفسه في منطقة حيّة ليسمعه مستخدمو قارئات الشاشة
 // بعد كل تنقل، لأن التطبيق صفحة واحدة والتنقل لا يعيد تحميلها.
 export const setTitle = (t) => {
-  const full = t ? `${t} | TABEEB طبيب` : "TABEEB | طبيب";
+  const full = t ? `${t} | طبيب TABEEB` : "طبيب | TABEEB";
   if (document.title === full) return;
   document.title = full;
   const live = document.getElementById("route-announcer");

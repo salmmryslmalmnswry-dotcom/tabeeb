@@ -1,26 +1,73 @@
 {
   "id": "./",
-  "name": "TABEEB | طبيب",
+  "name": "طبيب | TABEEB",
   "short_name": "طبيب",
   "description": "دليل المستشفيات والعيادات والأطباء وحجز المواعيد الطبية ومتابعة الدور",
   "start_url": "./#/",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "portrait",
   "background_color": "#F6F8FA",
   "theme_color": "#F6F8FA",
   "dir": "rtl",
   "lang": "ar",
-  "categories": ["health", "medical", "lifestyle"],
+  "categories": [
+    "health",
+    "medical",
+    "lifestyle"
+  ],
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "البحث عن طبيب", "short_name": "بحث", "url": "./#/search", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
-    { "name": "حجوزاتي", "short_name": "حجوزاتي", "url": "./#/app", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+    {
+      "name": "البحث عن طبيب",
+      "short_name": "بحث",
+      "url": "./#/search",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "حجوزاتي",
+      "short_name": "حجوزاتي",
+      "url": "./#/app",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
   ]
 }

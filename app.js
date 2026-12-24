@@ -359,7 +359,7 @@ function viewPanel(p) {
   const next = (NEXT[p.role] || []).map((t) => `<li>${esc(t)}</li>`).join("");
   app.innerHTML = `
   <header class="top">
-    <div><span class="brand">TABEEB | طبيب</span>
+    <div><span class="brand">طبيب | TABEEB</span>
       <small>${esc(p.full_name || "مستخدم")} · ${esc(ROLE_LABEL[p.role])}</small></div>
     <nav><a class="navlink" href="#/">الدليل</a> <button class="ghost" id="out" type="button">خروج</button></nav>
   </header>
