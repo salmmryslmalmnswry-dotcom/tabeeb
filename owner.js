@@ -258,7 +258,7 @@ export async function renderOwnerPanel(ctx, profile) {
       <div style="margin-top:12px">${data.map((p) => `
       <div class="card">
         <strong>${esc(p.name_ar)}</strong> ${p.is_active ? "" : `<span class="badge off">موقوفة</span>`}
-        <small class="mut">شهري ${p.price_monthly}$ · سنوي ${p.price_yearly}$ · أطباء ${p.max_doctors ?? "غير محدود"} · فروع ${p.max_branches ?? "غير محدود"} · موظفون ${p.max_staff ?? "غير محدود"}</small>
+        <small class="mut">شهري ${p.price_monthly}$ · سنوي ${p.price_yearly}$ · أطباء ${p.max_doctors ?? "غير محدود"} · موظفون ${p.max_staff ?? "غير محدود"}</small>
         <div class="acts"><button class="ghost sm" data-edit="${p.id}" type="button">تعديل</button></div>
       </div>`).join("")}</div>`;
     box.querySelector("#addp").addEventListener("click", () => planForm(box, null));
@@ -274,7 +274,6 @@ export async function renderOwnerPanel(ctx, profile) {
       <label>السعر الشهري ($)<input name="pm" type="number" min="0" step="0.01" value="${esc(v.price_monthly)}" inputmode="decimal" required></label>
       <label>السعر السنوي ($)<input name="py" type="number" min="0" step="0.01" value="${esc(v.price_yearly)}" inputmode="decimal" required></label>
       <label>الحد الأقصى للأطباء (فارغ = غير محدود)<input name="md" type="number" min="1" value="${esc(v.max_doctors)}" inputmode="numeric"></label>
-      <label>الحد الأقصى للفروع<input name="mb" type="number" min="1" value="${esc(v.max_branches)}" inputmode="numeric"></label>
       <label>الحد الأقصى للموظفين<input name="ms" type="number" min="1" value="${esc(v.max_staff)}" inputmode="numeric"></label>
       <label>أيام التجربة المجانية<input name="trial" type="number" min="0" value="${esc(v.trial_days)}" inputmode="numeric" required></label>
       <label class="chk"><input type="checkbox" name="qr" ${v.features?.qr_checkin ? "checked" : ""}> تشمل QR والحضور</label>
@@ -295,7 +294,7 @@ export async function renderOwnerPanel(ctx, profile) {
       const row = {
         code: x.code.trim(), name_ar: x.name.trim(),
         price_monthly: Number(x.pm) || 0, price_yearly: Number(x.py) || 0,
-        max_doctors: x.md === "" ? null : Number(x.md), max_branches: x.mb === "" ? null : Number(x.mb),
+        max_doctors: x.md === "" ? null : Number(x.md), max_branches: v.max_branches ?? null,
         max_staff: x.ms === "" ? null : Number(x.ms), trial_days: Number(x.trial) || 0,
         features: { qr_checkin: !!x.qr, queue: !!x.queue, booking: true, schedules: true },
         is_active: !!x.active,

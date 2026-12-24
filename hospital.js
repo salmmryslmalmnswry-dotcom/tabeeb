@@ -952,7 +952,7 @@ export async function renderHospitalAdmin(ctx, profile) {
   }
 
   async function sub(box, ok) {
-    const [cur, plans, nDocs, nBranches, nStaff] = await Promise.all([
+    const [cur, plans, nDocs, nStaff] = await Promise.all([
       sb.from("subscriptions")
         .select("status,billing_period,starts_at,ends_at,subscription_plans(id,name_ar,max_doctors,max_branches,max_staff,price_monthly,price_yearly,features,trial_days)")
         .eq("hospital_id", h.id).order("ends_at", { ascending: false }).limit(1),
@@ -960,7 +960,6 @@ export async function renderHospitalAdmin(ctx, profile) {
         .select("id,name_ar,price_monthly,price_yearly,max_doctors,max_branches,max_staff,features,trial_days,is_active")
         .eq("is_active", true).order("price_monthly"),
       count(sb.from("doctors").select("id", { count: "exact", head: true }).eq("hospital_id", h.id).eq("is_active", true)),
-      count(sb.from("hospital_branches").select("id", { count: "exact", head: true }).eq("hospital_id", h.id).eq("is_active", true)),
       count(sb.from("hospital_staff").select("id", { count: "exact", head: true }).eq("hospital_id", h.id).eq("is_active", true)),
     ]);
     if (cur.error) throw cur.error;
@@ -1005,7 +1004,6 @@ export async function renderHospitalAdmin(ctx, profile) {
           </div>
           <dl class="facts">
             <div><dt>الأطباء</dt><dd>${use(nDocs, current?.max_doctors)}</dd></div>
-            <div><dt>الفروع</dt><dd>${use(nBranches, current?.max_branches)}</dd></div>
             <div><dt>الموظفون</dt><dd>${use(nStaff, current?.max_staff)}</dd></div>
             <div><dt>الدفع</dt><dd>${s0.billing_period === "yearly" ? "سنوي" : "شهري"}</dd></div>
           </dl>
@@ -1048,7 +1046,6 @@ export async function renderHospitalAdmin(ctx, profile) {
           ${Number(p.price_yearly || 0) > 0 ? `<span class="sep">·</span> ${money(p.price_yearly)} <small>سنوياً</small>` : ""}</p>
         <ul class="plan-specs">
           <li>الأطباء: ${lim(p.max_doctors)}</li>
-          <li>الفروع: ${lim(p.max_branches)}</li>
           <li>الموظفون: ${lim(p.max_staff)}</li>
           ${p.trial_days ? `<li>تجربة مجانية ${p.trial_days} يوماً</li>` : ""}
         </ul>
