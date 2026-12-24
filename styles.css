@@ -152,6 +152,12 @@ label.chk input { width: auto; margin: 0; }
 .sm { padding: 5px 12px; font-size: .85rem; }
 .btn.sm { width: auto; margin-top: 8px; }
 .sub-form { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed #cfe0ee; }
+/* نموذج مضغوط: عمودان على الجوال بدل حقل في كل سطر */
+.sub-form.g2 { grid-template-columns: 1fr 1fr; }
+.sub-form.g2 .msg, .sub-form.g2 > .btn { grid-column: 1 / -1; }
+/* زر «+ إضافة» على شكل details بلا علامة مثلث */
+summary.btn::-webkit-details-marker { display: none; }
+summary.btn::marker { content: ""; }
 .rowx { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid #eef3f8; }
 .shift { padding: 10px 0; border-bottom: 1px solid #eef3f8; font-size: .93rem; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; align-items: flex-start; }

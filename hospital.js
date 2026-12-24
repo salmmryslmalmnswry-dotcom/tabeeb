@@ -381,54 +381,60 @@ export async function renderHospitalAdmin(ctx, profile) {
     const others = docs.filter((d) => d.id !== id);
     const nameOf = (x) => docs.find((d) => d.id === x)?.full_name || "";
     const dayName = (ds) => DAYS[new Date(ds + "T00:00:00").getDay()];
+    const todayDow = new Date().getDay();
 
     body.innerHTML = `
     <section class="card"><h2>الدوام الأسبوعي</h2>
-      ${sched.length ? sched.map((s) => `<div class="rowx"><span>${DAYS[s.weekday]} · ${SHIFT[s.shift_type]} ${hhmm(s.start_time)}-${hhmm(s.end_time)} · حد ${s.max_patients}</span>
+      ${sched.length ? sched.map((s) => `<div class="rowx"><span><b>${DAYS[s.weekday]}</b> · ${SHIFT[s.shift_type]} · <span dir="ltr">${hhmm(s.start_time)}–${hhmm(s.end_time)}</span> · حد ${s.max_patients}</span>
         <button class="ghost sm" data-delsch="${esc(s.id)}" type="button">حذف</button></div>`).join("") : `<p class="mut">لا يوجد دوام محدد.</p>`}
-      <form id="sf" class="sub-form" novalidate>
-        <select name="weekday">${DAYS.map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select>
-        <select name="shift_type">${["morning", "evening"].map((k) => `<option value="${k}">${SHIFT[k]}</option>`).join("")}</select>
-        <label>من<input type="time" name="start" required></label>
-        <label>إلى<input type="time" name="end" required></label>
-        <label>الحد الأقصى للمرضى في النوبة<input type="number" name="max" min="1" value="20" inputmode="numeric" required></label>
-        <p class="msg" id="smsg" role="alert"></p>
-        <button class="btn" type="submit">إضافة دوام</button>
-      </form>
-    </section>
-
-    <section class="card"><h2>توليد النوبات من الدوام</h2>
-      <form id="gf" class="sub-form" novalidate>
-        <label>من تاريخ<input type="date" name="from" value="${from}" required></label>
-        <label>إلى تاريخ<input type="date" name="to" value="${iso(addDays(13))}" required></label>
-        <button class="btn" type="submit">توليد النوبات</button>
-      </form>
+      <details id="dsch">
+        <summary class="btn wide">+ إضافة دوام</summary>
+        <form id="sf" class="sub-form g2" novalidate>
+          <label>اليوم<select name="weekday">${DAYS.map((d, i) => `<option value="${i}" ${i === todayDow ? "selected" : ""}>${d}</option>`).join("")}</select></label>
+          <label>الفترة<select name="shift_type">${["morning", "evening"].map((k) => `<option value="${k}">${SHIFT[k]}</option>`).join("")}</select></label>
+          <label>من<input type="time" name="start" required></label>
+          <label>إلى<input type="time" name="end" required></label>
+          <label>الحد الأقصى للمرضى<input type="number" name="max" min="1" value="20" inputmode="numeric" required></label>
+          <p class="msg" id="smsg" role="alert"></p>
+          <button class="btn" type="submit">حفظ الدوام</button>
+        </form>
+      </details>
     </section>
 
     <section class="card"><h2>النوبات القادمة (14 يوماً)</h2>
+      <button class="btn wide" id="gen" type="button">توليد النوبات القادمة</button>
+      <details><summary class="ghost sm">تواريخ مخصصة</summary>
+        <form id="gf" class="sub-form g2" novalidate>
+          <label>من تاريخ<input type="date" name="from" value="${from}" required></label>
+          <label>إلى تاريخ<input type="date" name="to" value="${iso(addDays(13))}" required></label>
+          <button class="btn" type="submit">توليد</button>
+        </form>
+      </details>
       ${sh.length ? sh.map((s) => {
         const state = s.is_absent
           ? `<span class="badge warn">غائب${s.substitute_doctor_id ? " · البديل: " + esc(nameOf(s.substitute_doctor_id)) : ""}</span>`
           : s.is_closed ? `<span class="badge off">مغلقة</span>` : `<span class="badge ok">مفتوحة</span>`;
-        return `<div class="shift"><div>${esc(s.shift_date)} (${dayName(s.shift_date)}) · ${SHIFT[s.shift_type]} ${hhmm(s.start_time)}-${hhmm(s.end_time)} · ${s.booked_count}/${s.max_patients} ${state}</div>
+        return `<div class="shift"><div>${esc(s.shift_date)} (${dayName(s.shift_date)}) · ${SHIFT[s.shift_type]} <span dir="ltr">${hhmm(s.start_time)}–${hhmm(s.end_time)}</span> · ${s.booked_count}/${s.max_patients} ${state}</div>
           <div class="acts">
             <button class="ghost sm" data-close="${esc(s.id)}" data-val="${!s.is_closed}" type="button">${s.is_closed ? "فتح" : "إغلاق"}</button>
             ${s.is_absent ? "" : `<details><summary class="ghost sm">تسجيل غياب</summary>
               <select data-sub="${esc(s.id)}"><option value="">بدون طبيب بديل</option>${others.map((o) => `<option value="${esc(o.id)}">${esc(o.full_name)}</option>`).join("")}</select>
               <button class="btn sm" data-absent="${esc(s.id)}" type="button">تأكيد الغياب</button></details>`}
           </div></div>`;
-      }).join("") : `<p class="mut">لا توجد نوبات. أضف دواماً ثم ولّد النوبات.</p>`}
+      }).join("") : `<p class="mut">لا توجد نوبات بعد.</p>`}
     </section>
 
     <section class="card"><h2>الإجازات</h2>
       ${leaves.length ? leaves.map((l) => `<div class="rowx"><span>${esc(l.start_date)} إلى ${esc(l.end_date)} ${l.reason ? "· " + esc(l.reason) : ""}</span>
         <button class="ghost sm" data-delleave="${esc(l.id)}" type="button">حذف</button></div>`).join("") : `<p class="mut">لا توجد إجازات قادمة.</p>`}
-      <form id="lf" class="sub-form" novalidate>
-        <label>من<input type="date" name="start" required></label>
-        <label>إلى<input type="date" name="end" required></label>
-        <label>السبب (اختياري)<input name="reason"></label>
-        <button class="btn" type="submit">إضافة إجازة</button>
-      </form>
+      <details><summary class="btn wide">+ إضافة إجازة</summary>
+        <form id="lf" class="sub-form g2" novalidate>
+          <label>من<input type="date" name="start" required></label>
+          <label>إلى<input type="date" name="end" required></label>
+          <label>السبب (اختياري)<input name="reason"></label>
+          <button class="btn" type="submit">حفظ الإجازة</button>
+        </form>
+      </details>
     </section>`;
 
     const reload = () => loadShiftParts(body, docs, ok);
@@ -440,7 +446,19 @@ export async function renderHospitalAdmin(ctx, profile) {
       return true;
     };
 
-    body.querySelector("#sf").addEventListener("submit", async (e) => {
+    // النموذج مخفي خلف زر؛ الفترة تملأ الأوقات تلقائياً (لا حاجة لاختيار الوقت يدوياً)
+    const sf = body.querySelector("#sf");
+    const TIMES = { morning: ["09:00", "13:00"], evening: ["17:00", "21:00"] };
+    const stSel = sf.querySelector("[name=shift_type]");
+    const fillTimes = () => {
+      const [a, b] = TIMES[stSel.value] || TIMES.morning;
+      sf.querySelector("[name=start]").value = a;
+      sf.querySelector("[name=end]").value = b;
+    };
+    stSel.addEventListener("change", fillTimes);
+    fillTimes();
+
+    sf.addEventListener("submit", async (e) => {
       e.preventDefault();
       const x = Object.fromEntries(new FormData(e.target));
       const m = body.querySelector("#smsg");
@@ -458,6 +476,9 @@ export async function renderHospitalAdmin(ctx, profile) {
       if (!x.from || !x.to || x.to < x.from) return toast("التواريخ غير صحيحة", false);
       run(sb.rpc("generate_shifts", { p_doctor_id: id, p_from: x.from, p_to: x.to }), (n) => `تم إنشاء ${n} نوبة جديدة`);
     });
+    // زر واحد بنقرة: يولّد نوبات الأيام الـ14 القادمة بنفس الافتراضي
+    body.querySelector("#gen").addEventListener("click", () =>
+      run(sb.rpc("generate_shifts", { p_doctor_id: id, p_from: from, p_to: iso(addDays(13)) }), (n) => `تم إنشاء ${n} نوبة جديدة`));
     body.querySelector("#lf").addEventListener("submit", (e) => {
       e.preventDefault();
       const x = Object.fromEntries(new FormData(e.target));
