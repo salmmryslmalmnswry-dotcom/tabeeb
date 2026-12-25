@@ -28,6 +28,8 @@ function errMsg(e) {
     ["REQUEST_NOT_FOUND", "طلب الاشتراك غير موجود."],
     ["REQUEST_NOT_PENDING", "هذا الطلب روجع مسبقاً."],
     ["REQUEST_PENDING", "توجد مراجعة معلّقة أخرى لنفس المنشأة."],
+    ["BANK_ACCOUNT_REQUIRED", "اختر الحساب البنكي الذي حوّلت إليه."],
+    ["BANK_ACCOUNT_NOT_FOUND", "الحساب البنكي المختار غير متاح. اختر حساباً آخر."],
     ["INVALID_RANGE", "المدة غير صحيحة."],
     ["INVALID_AMOUNT", "المبلغ غير صحيح."],
     ["FORBIDDEN", "ليست لديك صلاحية لهذا الإجراء."],
@@ -35,8 +37,23 @@ function errMsg(e) {
   ];
   for (const [k, v] of map) if (m.includes(k)) return v;
   if (m.includes("Failed to fetch")) return "تعذر الاتصال. تحقق من الإنترنت.";
+  if (/schema cache|column .*swift/i.test(m)) return "قاعدة البيانات تحتاج تحديثاً: شغّل payment-settings.sql المحدّث في Supabase ثم أعد المحاولة.";
+  if (/payment_bank_name|payment_account_|payment_iban|payment_currency|payment_note/i.test(m)) return "قاعدة البيانات تحتاج تحديثاً: شغّل payment-settings.sql المحدّث في Supabase.";
   return "تعذر تنفيذ العملية. حاول مرة أخرى.";
 }
+
+const CUR_LABEL = { YER: "ريال يمني", SAR: "ريال سعودي", USD: "دولار أمريكي" };
+const curLabel = (c) => CUR_LABEL[c] || c || "";
+const bankSnap = (r) => {
+  if (!r) return "";
+  const bits = [];
+  if (r.payment_bank_name) bits.push(`البنك: ${esc(r.payment_bank_name)}`);
+  if (r.payment_account_name) bits.push(`صاحب الحساب: ${esc(r.payment_account_name)}`);
+  if (r.payment_account_number) bits.push(`رقم الحساب: <span dir="ltr">${esc(r.payment_account_number)}</span>`);
+  if (r.payment_iban) bits.push(`الآيبان: <span dir="ltr">${esc(r.payment_iban)}</span>`);
+  if (r.payment_currency) bits.push(`العملة: ${esc(curLabel(r.payment_currency))}`);
+  return bits.join(" · ");
+};
 
 function toast(text, ok = true) {
   const d = document.createElement("div");
@@ -310,7 +327,7 @@ export async function renderOwnerPanel(ctx, profile) {
 
   async function subreqs(box, ok) {
     const { data, error } = await sb.from("subscription_requests")
-      .select("id,hospital_id,plan_name,billing_period,amount,receipt_path,note,status,review_note,created_at,payment_setting_id")
+      .select("*")
       .order("created_at", { ascending: false }).limit(100);
     if (error) {
       if (!ok()) return;
@@ -339,6 +356,7 @@ export async function renderOwnerPanel(ctx, profile) {
     const pendingCard = (r) => `<div class="card reqpending">
       <strong>${esc(names[r.hospital_id] || "منشأة")}</strong> <span class="badge warn">${REQSTATUS.pending}</span>
       <small class="mut">الباقة: ${esc(r.plan_name || "—")} · ${r.billing_period === "yearly" ? "سنوي" : "شهري"} · ${money(r.amount)} · ${date(r.created_at)}</small>
+      ${bankSnap(r) ? `<p class="info">الحساب البنكي المختار: ${bankSnap(r)}</p>` : (r.payment_setting_id ? `<p class="mut smallnote">الحساب البنكي: بيانات الحساب غير محفوظة لهذا الطلب القديم.</p>` : "")}
       ${r.note ? `<p class="info">ملاحظة المنشأة: ${esc(r.note)}</p>` : ""}
       <label>ملاحظة الاعتماد أو سبب الرفض<input id="rn-${r.id}" maxlength="300" placeholder="سبب الرفض يظهر لمدير المنشأة"></label>
       <p class="msg" id="rm-${r.id}" role="alert"></p>
@@ -350,6 +368,7 @@ export async function renderOwnerPanel(ctx, profile) {
     const doneRow = (r) => `<div class="rowx">
       <span><b>${esc(names[r.hospital_id] || "منشأة")}</b>
         <small class="mut">${esc(r.plan_name || "—")} · ${money(r.amount)} · ${date(r.created_at)}</small>
+        ${bankSnap(r) ? `<small class="mut">الحساب البنكي: ${bankSnap(r)}</small>` : ""}
         ${r.review_note ? `<small class="mut">ملاحظة: ${esc(r.review_note)}</small>` : ""}</span>
       <span class="badge ${r.status === "approved" ? "ok" : "off"}">${esc(REQSTATUS[r.status] || r.status)}</span>
     </div>`;
@@ -408,8 +427,6 @@ export async function renderOwnerPanel(ctx, profile) {
     const money = (v) => `<bdi dir="ltr">${Number(v || 0).toLocaleString()}</bdi>`;
     const date = (d) => esc(new Date(d).toLocaleDateString("ar"));
     const banks = data || [];
-
-    const curLabel = (c) => c === "YER" ? "ريال يمني" : c === "SAR" ? "ريال سعودي" : "دولار أمريكي";
 
     const row = (b) => `<div class="card">
       <strong>${esc(b.bank_name)}</strong> <span class="badge ${b.is_active ? "ok" : "off"}">${b.is_active ? "فعال" : "متوقف"}</span>
@@ -478,18 +495,26 @@ export async function renderOwnerPanel(ctx, profile) {
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(f);
-      const row = {
-        bank_name: fd.get("bank_name"),
-        account_name: fd.get("account_name"),
-        account_number: fd.get("account_number"),
-        iban: fd.get("iban") || null,
-        currency: fd.get("currency") || "YER",
-        swift: fd.get("swift") || null,
-        note: fd.get("note") || null,
-        is_active: fd.get("is_active") === "on",
-      };
+      const val = (k) => String(fd.get(k) || "").trim();
       const msg = box.querySelector("#bankmsg");
       msg.textContent = "";
+      const bank_name = val("bank_name");
+      const account_name = val("account_name");
+      const account_number = val("account_number");
+      if (!bank_name || !account_name || !account_number) {
+        msg.textContent = "أكمل اسم البنك واسم صاحب الحساب ورقم الحساب.";
+        return;
+      }
+      const row = {
+        bank_name,
+        account_name,
+        account_number,
+        iban: val("iban") || null,
+        currency: fd.get("currency") || "YER",
+        swift: val("swift") || null,
+        note: val("note") || null,
+        is_active: fd.get("is_active") === "on",
+      };
       const { error } = isEdit
         ? await sb.from("payment_settings").update(row).eq("id", p.id)
         : await sb.from("payment_settings").insert(row);

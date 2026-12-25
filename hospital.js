@@ -52,6 +52,8 @@ function errMsg(e) {
   if (m.includes("REQUEST_NOT_PENDING")) return "هذا الطلب لم يعد بانتظار المراجعة.";
   if (m.includes("REQUEST_NOT_FOUND")) return "لم يُعثر على الطلب.";
   if (m.includes("PLAN_NOT_FOUND")) return "الباقة غير متاحة حالياً، اختر باقة أخرى.";
+  if (m.includes("BANK_ACCOUNT_REQUIRED")) return "اختر الحساب البنكي الذي حوّلت إليه.";
+  if (m.includes("BANK_ACCOUNT_NOT_FOUND")) return "الحساب البنكي المختار غير متاح. اختر حساباً آخر.";
   if (m.includes("ALREADY_LINKED")) return "هذا الحساب مرتبط بطبيب آخر في منشأتك.";
   if (m.includes("INVALID_STATUS")) return "لا يمكن تنفيذ هذا الإجراء على حالة الحجز الحالية.";
   if (m.includes("NO_ACTIVE_SUBSCRIPTION")) return "لا يوجد اشتراك ساري لمنشأتك.";
@@ -61,6 +63,46 @@ function errMsg(e) {
 }
 
 const MAX_IMG_MB = 3;
+
+// ---------- الحسابات البنكية: عرض موحّد للمستشفى ----------
+const curLabel = (c) => c === "YER" ? "ريال يمني" : c === "SAR" ? "ريال سعودي" : c === "USD" ? "دولار أمريكي" : (c || "");
+const bankCardHtml = (b) => `<div class="bankcard" style="margin-bottom:8px; padding:10px; background:#fff; border:1px solid var(--line); border-radius:8px;">
+  <div style="font-weight:bold; color:var(--blue);">${esc(b.bank_name)} <span class="badge ok">${esc(curLabel(b.currency))}</span></div>
+  <div style="font-size:13px; color:var(--mut);">صاحب الحساب: ${esc(b.account_name)}</div>
+  <div style="font-size:13px; color:var(--mut);">رقم الحساب: <span dir="ltr" style="font-family:monospace;">${esc(b.account_number)}</span></div>
+  ${b.iban ? `<div style="font-size:13px; color:var(--mut);">الآيبان: <span dir="ltr" style="font-family:monospace;">${esc(b.iban)}</span></div>` : ""}
+  ${b.swift ? `<div style="font-size:13px; color:var(--mut);">سويفت: <span dir="ltr" style="font-family:monospace;">${esc(b.swift)}</span></div>` : ""}
+  ${b.note ? `<div style="font-size:12px; color:#666;">${esc(b.note)}</div>` : ""}
+  <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+    <button class="ghost sm" type="button" data-copy="${esc(b.account_number)}" title="نسخ رقم الحساب">نسخ رقم الحساب</button>
+    ${b.iban ? `<button class="ghost sm" type="button" data-copy="${esc(b.iban)}" title="نسخ الآيبان">نسخ الآيبان</button>` : ""}
+  </div>
+</div>`;
+const bankSnapshotHtml = (r) => {
+  if (!r) return "";
+  const bits = [];
+  if (r.payment_bank_name) bits.push(`البنك: ${esc(r.payment_bank_name)}`);
+  if (r.payment_account_name) bits.push(`صاحب الحساب: ${esc(r.payment_account_name)}`);
+  if (r.payment_account_number) bits.push(`رقم الحساب: <span dir="ltr">${esc(r.payment_account_number)}</span>`);
+  if (r.payment_iban) bits.push(`الآيبان: <span dir="ltr">${esc(r.payment_iban)}</span>`);
+  if (r.payment_currency) bits.push(`العملة: ${esc(curLabel(r.payment_currency))}`);
+  return bits.join(" · ");
+};
+function wireBankCopy(box) {
+  box.querySelectorAll("[data-copy]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const text = b.dataset.copy;
+      const old = b.textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        b.textContent = "تم النسخ ✅";
+        setTimeout(() => { b.textContent = old; }, 1200);
+      } catch {
+        toast("تعذر النسخ، انسخ الرقم يدوياً", false);
+      }
+    })
+  );
+}
 
 async function compressImage(file, maxDim = 800, quality = 0.82) {
   try {
@@ -880,13 +922,11 @@ export async function renderHospitalAdmin(ctx, profile) {
     let banks = [];
     try {
       const br = await sb.from("payment_settings")
-        .select("id,bank_name,account_name,account_number,iban,currency,note,sort_order")
+        .select("*")
         .eq("is_active", true)
         .order("sort_order");
       banks = br.data || [];
     } catch {}
-
-    const curLabel = (c) => c === "YER" ? "ريال يمني" : c === "SAR" ? "ريال سعودي" : "دولار أمريكي";
 
     box.innerHTML = `<form class="card reqform" id="rf" novalidate>
       <h2>طلب باقة: ${esc(plan.name_ar)}</h2>
@@ -912,21 +952,8 @@ export async function renderHospitalAdmin(ctx, profile) {
 
       <section class="bank-list" style="margin:12px 0; padding:12px; background:#F5F8FB; border:1px solid var(--line); border-radius:12px;">
         <h4 style="font-size:16px; color:var(--navy); margin-bottom:8px;">🏦 بيانات التحويل البنكي</h4>
-        <p class="mut smallnote" style="margin-bottom:8px;">اختر الحساب أعلاه وقم بتحويل المبلغ إليه، ثم ارفع سند التحويل.</p>
-        ${banks.length ? banks.map((b) => `
-          <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px; padding:10px; background:#fff; border:1px solid var(--line); border-radius:8px;">
-            <div style="flex:1;">
-              <div style="font-weight:bold; color:var(--blue);">${esc(b.bank_name)}</div>
-              <div style="font-size:13px; color:var(--mut);">الاسم: ${esc(b.account_name)}</div>
-              <div style="font-size:13px; color:var(--mut);">رقم الحساب: <span dir="ltr" style="font-family:monospace;">${esc(b.account_number)}</span></div>
-              ${b.iban ? `<div style="font-size:13px; color:var(--mut);">الآيبان: <span dir="ltr" style="font-family:monospace;">${esc(b.iban)}</span></div>` : ""}
-              <div style="font-size:13px; color:var(--mut);">العملة: ${curLabel(b.currency)}</div>
-              ${b.swift ? `<div style="font-size:13px; color:var(--mut);">سويفت: <span dir="ltr" style="font-family:monospace;">${esc(b.swift)}</span></div>` : ""}
-              ${b.note ? `<div style="font-size:12px; color:#666;">${esc(b.note)}</div>` : ""}
-            </div>
-            <button class="ghost sm" type="button" data-copy="${esc(b.account_number)}${b.iban ? " | IBAN: " + esc(b.iban) : ""}" title="نسخ">نسخ</button>
-          </div>
-        `).join("") : `<p class="mut smallnote">لا توجد حسابات بنكية فعالة حالياً. تواصل مع مالك المنصة.</p>`}
+        <p class="mut smallnote" style="margin-bottom:8px;">اختر الحساب أعلاه وقم بتحويل المبلغ إليه، ثم ارفع سند التحويل. يُفعّل الاشتراك بعد اعتماد مالك المنصة.</p>
+        ${banks.length ? banks.map(bankCardHtml).join("") : `<p class="mut smallnote">لا توجد حسابات بنكية فعالة حالياً. تواصل مع مالك المنصة.</p>`}
       </section>
 
       <p class="msg" id="rmsg" role="alert"></p>
@@ -988,20 +1015,11 @@ export async function renderHospitalAdmin(ctx, profile) {
       }
     });
 
-    box.querySelectorAll("[data-copy]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const text = b.dataset.copy;
-        try {
-          await navigator.clipboard.writeText(text);
-          b.textContent = "تم النسخ ✅";
-          setTimeout(() => { b.textContent = "نسخ"; }, 1200);
-        } catch {}
-      });
-    });
+    wireBankCopy(box);
   }
 
   async function sub(box, ok) {
-    const [cur, plans, nDocs, nStaff] = await Promise.all([
+    const [cur, plans, nDocs, nStaff, bankRes] = await Promise.all([
       sb.from("subscriptions")
         .select("status,billing_period,starts_at,ends_at,subscription_plans(id,name_ar,max_doctors,max_branches,max_staff,price_monthly,price_yearly,features,trial_days)")
         .eq("hospital_id", h.id).order("ends_at", { ascending: false }).limit(1),
@@ -1010,15 +1028,17 @@ export async function renderHospitalAdmin(ctx, profile) {
         .eq("is_active", true).order("price_monthly"),
       count(sb.from("doctors").select("id", { count: "exact", head: true }).eq("hospital_id", h.id).eq("is_active", true)),
       count(sb.from("hospital_staff").select("id", { count: "exact", head: true }).eq("hospital_id", h.id).eq("is_active", true)),
+      sb.from("payment_settings").select("*").eq("is_active", true).order("sort_order"),
     ]);
     if (cur.error) throw cur.error;
     if (plans.error) throw plans.error;
+    const banks = bankRes?.error ? [] : (bankRes?.data || []);
 
     let reqData = [];
     let reqDown = false;
     try {
       const rq = await sb.from("subscription_requests")
-        .select("id,plan_id,plan_name,billing_period,amount,receipt_path,note,status,review_note,created_at,payment_setting_id")
+        .select("*")
         .eq("hospital_id", h.id).order("created_at", { ascending: false }).limit(8);
       if (rq.error) reqDown = true;
       else reqData = rq.data || [];
@@ -1072,6 +1092,7 @@ export async function renderHospitalAdmin(ctx, profile) {
             <div><dt>الدورة</dt><dd>${pending.billing_period === "yearly" ? "سنوية" : "شهرية"}</dd></div>
             <div><dt>المبلغ</dt><dd>${money(pending.amount)}</dd></div>
           </dl>
+          ${bankSnapshotHtml(pending) ? `<p class="mut smallnote">الحساب البنكي المختار: ${bankSnapshotHtml(pending)}</p>` : ""}
           ${pending.note ? `<p class="mut smallnote">ملاحظتك: ${esc(pending.note)}</p>` : ""}
           <div class="reqacts">
             ${pending.receipt_path ? `<button class="ghost sm" data-receipt="${esc(pending.receipt_path)}" type="button">عرض السند</button>` : ""}
@@ -1109,6 +1130,7 @@ export async function renderHospitalAdmin(ctx, profile) {
             <li>
               <div><b>${esc(r.plan_name || "—")}</b>
                 <small class="mut">${r.billing_period === "yearly" ? "سنوي" : "شهري"} · ${money(r.amount)} · ${date(r.created_at)}</small>
+                ${bankSnapshotHtml(r) ? `<small class="mut">الحساب البنكي: ${bankSnapshotHtml(r)}</small>` : ""}
                 ${r.review_note ? `<small class="mut">رد المالك: ${esc(r.review_note)}</small>` : ""}</div>
               <span class="badge ${r.status === "approved" ? "ok" : "off"}">${esc(REQSTATUS[r.status] || r.status)}</span>
             </li>`).join("")}</ul>
@@ -1119,12 +1141,21 @@ export async function renderHospitalAdmin(ctx, profile) {
       ? `<div class="card note"><p>طلبات الاشتراك غير مفعّلة على الخادم بعد. راجع مالك المنصة لتفعيلها.</p></div>`
       : "";
 
-    box.innerHTML = `${statusCard}${pendingCard}${setupNote}
+    const bankSection = banks.length
+      ? `<section class="card sub-banks">
+          <h2>الحسابات البنكية للتحويل</h2>
+          <p class="mut smallnote">حوّل مبلغ الباقة إلى أحد الحسابات التالية، ثم اختر الباقة وارفع سند التحويل. يُفعّل الاشتراك بعد اعتماد مالك المنصة.</p>
+          <div class="bank-list">${banks.map(bankCardHtml).join("")}</div>
+        </section>`
+      : "";
+
+    box.innerHTML = `${statusCard}${pendingCard}${setupNote}${bankSection}
       <h2 class="sec">الباقات المتاحة</h2>
       ${plans.data.length ? `<div class="plans">${plans.data.map(planCard).join("")}</div>`
         : `<div class="card empty"><p>لا توجد باقات معروضة حالياً. تواصل مع مالك المنصة.</p></div>`}
       ${historyCard}`;
     setTitle("الاشتراك");
+    wireBankCopy(box);
 
     box.querySelectorAll("[data-plan]").forEach((b) =>
       b.addEventListener("click", () => {
