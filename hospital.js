@@ -72,20 +72,20 @@ async function compressImage(file, maxDim = 800, quality = 0.82) {
     canvas.getContext("2d").drawImage(bitmap, 0, 0, w, h);
     return await new Promise((resolve) => canvas.toBlob((b) => resolve(b || file), "image/jpeg", quality));
   } catch {
-    return file; // تعذّر الضغط: نرفع الملف الأصلي كما هو
+    return file;
   }
 }
 
 async function uploadMedia(sb, path, file) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("INVALID_IMAGE_TYPE");
-  if (file.size > MAX_IMG_MB * 1024 * 1024 * 3) throw new Error("IMAGE_TOO_LARGE"); // حد تقريبي قبل الضغط
+  if (file.size > MAX_IMG_MB * 1024 * 1024 * 3) throw new Error("IMAGE_TOO_LARGE");
   const blob = await compressImage(file);
   const { error } = await sb.storage.from("hospital-media").upload(path, blob, {
     upsert: true, contentType: "image/jpeg", cacheControl: "3600",
   });
   if (error) throw error;
   const { data } = sb.storage.from("hospital-media").getPublicUrl(path);
-  return data.publicUrl + "?v=" + Date.now(); // يكسر التخزين المؤقت في المتصفح بعد كل استبدال
+  return data.publicUrl + "?v=" + Date.now();
 }
 
 function toast(text, ok = true) {
@@ -98,7 +98,6 @@ function toast(text, ok = true) {
   setTimeout(() => d.remove(), 2800);
 }
 
-// التبويب المفتوح: يُحفظ في الرابط أيضاً فيبقى بعد أي إعادة تحميل قسرية
 const readTab = (key, def, valid) => {
   try {
     const t = new URLSearchParams(location.search).get("tab") || sessionStorage.getItem(key);
@@ -140,20 +139,17 @@ export async function renderHospitalAdmin(ctx, profile) {
   }
 
   let h = h0;
-  // استرجاع آخر تبويب بعد أي إعادة تحميل (مثلاً عند فتح معرض الصور على جوال قليل الذاكرة)
   const TAB_KEY = "tabeeb:tab:hospital";
   let tab = readTab(TAB_KEY, "home", TABS.map(([k]) => k));
   let doctorId = null;
   let seq = 0;
   let notesUnread = 0;
 
-  // عدّاد الإشعارات غير المقروءة يظهر في اسم التبويب نفسه، من دون فتحه
   try {
     const { count: nu } = await sb.from("notifications").select("id", { count: "exact", head: true }).eq("is_read", false);
     notesUnread = nu || 0;
   } catch {}
 
-  // تنبيه حي عند وصول إشعار جديد: صوت + رسالة + تحديث عدّاد التبويب
   stopNotesWatch?.();
   stopNotesWatch = watchNotifications(sb, {
     isActive: () => !stale(),
@@ -172,7 +168,6 @@ export async function renderHospitalAdmin(ctx, profile) {
     return r.count || 0;
   };
 
-  // ------------------------------------------------------------------
   function draw() {
     const banner =
       h.status !== "active"
@@ -209,7 +204,6 @@ export async function renderHospitalAdmin(ctx, profile) {
     }
   }
 
-  // ------------------------------------------------------------------ الرئيسية
   async function home(box, ok) {
     const today = iso(new Date());
     const c = (t, f) => count(f(sb.from(t).select("id", { count: "exact", head: true }).eq("hospital_id", h.id)));
@@ -227,7 +221,6 @@ export async function renderHospitalAdmin(ctx, profile) {
       <div class="card note"><p>الإعلانات والتقارير قيد التطوير وتُضاف في المراحل القادمة.</p></div>`;
   }
 
-  // ------------------------------------------------------------------ الأطباء
   async function doctors(box, ok) {
     const { data: docs, error } = await sb
       .from("doctors").select("*,specialties(name_ar)").eq("hospital_id", h.id).order("full_name");
@@ -340,7 +333,6 @@ export async function renderHospitalAdmin(ctx, profile) {
     });
   }
 
-  // ------------------------------------------------------------------ النوبات
   async function shifts(box, ok) {
     const { data: docs, error } = await sb
       .from("doctors").select("id,full_name").eq("hospital_id", h.id).eq("is_active", true).order("full_name");
@@ -446,7 +438,6 @@ export async function renderHospitalAdmin(ctx, profile) {
       return true;
     };
 
-    // النموذج مخفي خلف زر؛ الفترة تملأ الأوقات تلقائياً (لا حاجة لاختيار الوقت يدوياً)
     const sf = body.querySelector("#sf");
     const TIMES = { morning: ["09:00", "13:00"], evening: ["17:00", "21:00"] };
     const stSel = sf.querySelector("[name=shift_type]");
@@ -476,7 +467,6 @@ export async function renderHospitalAdmin(ctx, profile) {
       if (!x.from || !x.to || x.to < x.from) return toast("التواريخ غير صحيحة", false);
       run(sb.rpc("generate_shifts", { p_doctor_id: id, p_from: x.from, p_to: x.to }), (n) => `تم إنشاء ${n} نوبة جديدة`);
     });
-    // زر واحد بنقرة: يولّد نوبات الأيام الـ14 القادمة بنفس الافتراضي
     body.querySelector("#gen").addEventListener("click", () =>
       run(sb.rpc("generate_shifts", { p_doctor_id: id, p_from: from, p_to: iso(addDays(13)) }), (n) => `تم إنشاء ${n} نوبة جديدة`));
     body.querySelector("#lf").addEventListener("submit", (e) => {
@@ -504,7 +494,6 @@ export async function renderHospitalAdmin(ctx, profile) {
     }));
   }
 
-  // ------------------------------------------------------------------ الحجوزات
   async function appts(box, ok) {
     const [dr, nr] = await Promise.all([
       sb.from("doctors").select("id,full_name").eq("hospital_id", h.id).order("full_name"),
@@ -541,7 +530,6 @@ export async function renderHospitalAdmin(ctx, profile) {
         .eq("hospital_id", h.id).eq("appointment_date", x.d).order("appointment_time").limit(300);
       if (x.doc) q = q.eq("doctor_id", x.doc);
       if (x.st) q = q.eq("status", x.st);
-      // مع الحجوزات: سعة نوبات ذلك اليوم (كم محجوز وكم متبقٍ في كل نوبة)
       let sq = sb.from("doctor_shifts")
         .select("doctor_id,shift_type,start_time,end_time,booked_count,max_patients,doctors!doctor_shifts_doctor_id_fkey(full_name)")
         .eq("hospital_id", h.id).eq("shift_date", x.d).order("start_time");
@@ -553,7 +541,6 @@ export async function renderHospitalAdmin(ctx, profile) {
         return;
       }
       const c = (st) => data.filter((a) => a.status === st).length;
-      // ملخص السعة: يبيّن للمنشأة كم مسجلاً في اليوم قبل قبول أي حجز جديد
       const capHtml = shifts && shifts.length
         ? `<div class="shift-caps">${shifts.map((sh) => {
             const left = Math.max(0, (sh.max_patients || 0) - (sh.booked_count || 0));
@@ -587,7 +574,6 @@ export async function renderHospitalAdmin(ctx, profile) {
     run();
   }
 
-  // ------------------------------------------------------------------ الإعلانات
   async function ads(box, ok) {
     const KIND = { announcement: "إعلان", offer: "عرض طبي", new_doctor: "طبيب جديد", new_department: "قسم جديد", news: "خبر" };
     const AST = { pending: ["قيد المراجعة", "warn"], approved: ["معتمد", "ok"], rejected: ["مرفوض", "off"] };
@@ -630,13 +616,11 @@ export async function renderHospitalAdmin(ctx, profile) {
     }));
   }
 
-  // ------------------------------------------------------------------ الاستقبال والطوابير
   async function reception(box) {
     box.innerHTML = "";
     mountReception({ sb }, box, h);
   }
 
-  // ------------------------------------------------------------------ الإشعارات
   async function notes(box, ok) {
     const { data, error } = await sb
       .from("notifications").select("id,title,body,is_read,created_at")
@@ -661,7 +645,6 @@ export async function renderHospitalAdmin(ctx, profile) {
     });
   }
 
-  // ------------------------------------------------------------------ الموظفون
   async function staff(box, ok) {
     const { data, error } = await sb
       .from("hospital_staff").select("id,staff_role,profiles(full_name,phone)")
@@ -704,7 +687,6 @@ export async function renderHospitalAdmin(ctx, profile) {
     );
   }
 
-  // ------------------------------------------------------------------ الإعدادات
   async function settings(box) {
     const hoursText = Object.entries(h.working_hours || {})
       .filter(([, v]) => typeof v === "string").map(([k, v]) => `${k}: ${v}`).join("\n");
@@ -776,7 +758,6 @@ export async function renderHospitalAdmin(ctx, profile) {
     const f = box.querySelector("#hf");
     const msg = box.querySelector("#hmsg");
 
-    // ---- محدد الموقع على الخريطة ----
     const mapMsg = box.querySelector("#mapmsg");
     const fill = (lat, lng) => {
       f.elements.lat.value = Number(lat).toFixed(6);
@@ -853,9 +834,6 @@ export async function renderHospitalAdmin(ctx, profile) {
     });
   }
 
-  // ------------------------------------------------------------------ الاشتراك
-  // حالة الاشتراك الحالية + كل الباقات + إرسال طلب اشتراك مع سند الدفع.
-  // الاعتماد النهائي يبقى عند مالك المنصة؛ هنا نُنشئ الطلب فقط.
   const REQSTATUS = { pending: "بانتظار الاعتماد", approved: "معتمد", rejected: "مرفوض", cancelled: "ملغى" };
   const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
   const RECEIPT_MAX_MB = 5;
@@ -888,8 +866,7 @@ export async function renderHospitalAdmin(ctx, profile) {
     document.body.appendChild(a); a.click(); a.remove();
   }
 
-  function requestForm(box, plan, onBack) {
-    // نحفظ أي باقة فُتح طلبها حتى يعود النموذج بعد أي إعادة تحميل مفاجئة (معرض الصور مثلاً)
+  async function requestForm(box, plan, onBack) {
     try { sessionStorage.setItem("tabeeb:reqform", String(plan.id)); } catch {}
     const RECEIPT_KEY = "tabeeb:receipt:" + plan.id;
     const clearSaved = () => {
@@ -899,27 +876,65 @@ export async function renderHospitalAdmin(ctx, profile) {
     const yearly = Number(plan.price_yearly || 0);
     const monthly = Number(plan.price_monthly || 0);
     setTitle(`طلب باقة ${plan.name_ar}`);
+
+    let banks = [];
+    try {
+      const br = await sb.from("payment_settings")
+        .select("id,bank_name,account_name,account_number,iban,currency,note,sort_order")
+        .eq("is_active", true)
+        .order("sort_order");
+      banks = br.data || [];
+    } catch {}
+
+    const curLabel = (c) => c === "YER" ? "ريال يمني" : c === "SAR" ? "ريال سعودي" : "دولار أمريكي";
+
     box.innerHTML = `<form class="card reqform" id="rf" novalidate>
       <h2>طلب باقة: ${esc(plan.name_ar)}</h2>
-      <p class="mut smallnote">اختر الدورة، وارفع صورة سند التحويل أو ملف PDF. يُفعّل الاشتراك بعد اعتماد مالك المنصة.</p>
+      <p class="mut smallnote">اختر الدورة، اختر الحساب البنكي، حول المبلغ، وارفق صورة سند التحويل. يُفعّل الاشتراك بعد اعتماد مالك المنصة.</p>
       <label>الدورة
         <select name="period">
           <option value="monthly">شهري — ${monthly.toLocaleString()} دولار</option>
           ${yearly > 0 ? `<option value="yearly">سنوي — ${yearly.toLocaleString()} دولار</option>` : ""}
         </select></label>
+      ${banks.length ? `
+      <label>اختر الحساب الذي حولت إليه
+        <select name="bank_id" required>
+          <option value="">— اختر حساباً —</option>
+          ${banks.map((b) => `<option value="${b.id}">${esc(b.bank_name)} · ${curLabel(b.currency)} · ${esc(b.account_number)}</option>`).join("")}
+        </select></label>
+      ` : `<p class="mut smallnote">لا توجد حسابات بنكية فعالة حالياً. تواصل مع مالك المنصة.</p>`}
       <label>سند الدفع
         <input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>
         <small class="mut">صورة أو PDF، بحد أقصى ${RECEIPT_MAX_MB} ميجابايت.</small>
         <small class="receipt-state" id="rstate">${savedReceipt ? "تم رفع السند مسبقاً ✅" : ""}</small></label>
       <label>ملاحظة للمالك (اختياري)
         <textarea name="note" rows="2" maxlength="400" placeholder="مثال: حُوّل المبلغ من حساب المنشأة يوم الأحد."></textarea></label>
+
+      <section class="bank-list" style="margin:12px 0; padding:12px; background:#F5F8FB; border:1px solid var(--line); border-radius:12px;">
+        <h4 style="font-size:16px; color:var(--navy); margin-bottom:8px;">🏦 بيانات التحويل البنكي</h4>
+        <p class="mut smallnote" style="margin-bottom:8px;">اختر الحساب أعلاه وقم بتحويل المبلغ إليه، ثم ارفع سند التحويل.</p>
+        ${banks.length ? banks.map((b) => `
+          <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px; padding:10px; background:#fff; border:1px solid var(--line); border-radius:8px;">
+            <div style="flex:1;">
+              <div style="font-weight:bold; color:var(--blue);">${esc(b.bank_name)}</div>
+              <div style="font-size:13px; color:var(--mut);">الاسم: ${esc(b.account_name)}</div>
+              <div style="font-size:13px; color:var(--mut);">رقم الحساب: <span dir="ltr" style="font-family:monospace;">${esc(b.account_number)}</span></div>
+              ${b.iban ? `<div style="font-size:13px; color:var(--mut);">الآيبان: <span dir="ltr" style="font-family:monospace;">${esc(b.iban)}</span></div>` : ""}
+              <div style="font-size:13px; color:var(--mut);">العملة: ${curLabel(b.currency)}</div>
+              ${b.swift ? `<div style="font-size:13px; color:var(--mut);">سويفت: <span dir="ltr" style="font-family:monospace;">${esc(b.swift)}</span></div>` : ""}
+              ${b.note ? `<div style="font-size:12px; color:#666;">${esc(b.note)}</div>` : ""}
+            </div>
+            <button class="ghost sm" type="button" data-copy="${esc(b.account_number)}${b.iban ? " | IBAN: " + esc(b.iban) : ""}" title="نسخ">نسخ</button>
+          </div>
+        `).join("") : `<p class="mut smallnote">لا توجد حسابات بنكية فعالة حالياً. تواصل مع مالك المنصة.</p>`}
+      </section>
+
       <p class="msg" id="rmsg" role="alert"></p>
       <button class="btn" type="submit" id="rsend">إرسال الطلب</button>
       <button class="ghost wide" id="rback" type="button">رجوع</button>
     </form>`;
     const rf = box.querySelector("#rf");
     const stateEl = box.querySelector("#rstate");
-    // رفع فوري عند اختيار الصورة: إن أُعيد تحميل الصفحة بعدها لا تُفقد، لأن المسار محفوظ
     rf.receipt.addEventListener("change", async () => {
       const file = rf.receipt.files[0];
       if (!file) return;
@@ -944,6 +959,7 @@ export async function renderHospitalAdmin(ctx, profile) {
       if (file && !RECEIPT_TYPES.includes(file.type)) return (msg.textContent = "السند يجب أن يكون صورة JPG أو PNG أو WebP أو ملف PDF.");
       if (file && file.size > RECEIPT_MAX_MB * 1024 * 1024) return (msg.textContent = `حجم السند يتجاوز ${RECEIPT_MAX_MB} ميجابايت. اختر ملفاً أصغر.`);
       if (!file && !savedReceipt) return (msg.textContent = "ارفع صورة سند الدفع أولاً.");
+      if (banks.length && !rf.bank_id.value) return (msg.textContent = "اختر الحساب البنكي الذي حولت إليه.");
       msg.textContent = "";
       btn.disabled = true;
       btn.textContent = file ? "جارٍ رفع السند…" : "جارٍ إرسال الطلب…";
@@ -955,6 +971,7 @@ export async function renderHospitalAdmin(ctx, profile) {
           p_period: rf.period.value,
           p_receipt_path: path,
           p_note: rf.note.value.trim() || null,
+          p_payment_setting_id: banks.length ? Number(rf.bank_id.value) || null : null,
         });
         if (error) {
           btn.disabled = false;
@@ -969,6 +986,17 @@ export async function renderHospitalAdmin(ctx, profile) {
         btn.textContent = "إرسال الطلب";
         msg.textContent = errMsg(err);
       }
+    });
+
+    box.querySelectorAll("[data-copy]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const text = b.dataset.copy;
+        try {
+          await navigator.clipboard.writeText(text);
+          b.textContent = "تم النسخ ✅";
+          setTimeout(() => { b.textContent = "نسخ"; }, 1200);
+        } catch {}
+      });
     });
   }
 
@@ -986,12 +1014,11 @@ export async function renderHospitalAdmin(ctx, profile) {
     if (cur.error) throw cur.error;
     if (plans.error) throw plans.error;
 
-    // جدول الطلبات قد لا يكون منشأً بعد على قاعدة البيانات، فلا نُسقط الصفحة كلها
     let reqData = [];
     let reqDown = false;
     try {
       const rq = await sb.from("subscription_requests")
-        .select("id,plan_id,plan_name,billing_period,amount,receipt_path,note,status,review_note,created_at")
+        .select("id,plan_id,plan_name,billing_period,amount,receipt_path,note,status,review_note,created_at,payment_setting_id")
         .eq("hospital_id", h.id).order("created_at", { ascending: false }).limit(8);
       if (rq.error) reqDown = true;
       else reqData = rq.data || [];
@@ -1105,7 +1132,6 @@ export async function renderHospitalAdmin(ctx, profile) {
         if (plan) requestForm(box, plan, show);
       })
     );
-    // إن كانت هناك باقة كان طلبها مفتوحاً قبل إعادة تحميل الصفحة، نعيد فتحها
     try {
       const pid = sessionStorage.getItem("tabeeb:reqform");
       const plan = pid && plans.data.find((p) => String(p.id) === pid);

@@ -7,7 +7,7 @@ const FTYPE = { hospital: "مستشفى", clinic: "عيادة", dispensary: "م�
 const SUBSTATUS = { trial: "تجريبي", active: "نشط", expired: "منتهي", suspended: "معلّق", cancelled: "ملغى" };
 const TABS = [
   ["home", "الرئيسية"], ["hospitals", "المستشفيات"], ["subreqs", "طلبات الاشتراك"],
-  ["plans", "الباقات"], ["geo", "المحافظات"], ["specs", "التخصصات"], ["ads", "الإعلانات"],
+  ["payments", "الحسابات البنكية"], ["plans", "الباقات"], ["geo", "المحافظات"], ["specs", "التخصصات"], ["ads", "الإعلانات"],
   ["reviews", "التقييمات"], ["notify", "الإشعارات"], ["tickets", "الدعم"],
 ];
 
@@ -48,7 +48,6 @@ function toast(text, ok = true) {
   setTimeout(() => d.remove(), 2800);
 }
 
-// التبويب المفتوح: يُحفظ في الرابط أيضاً فيبقى بعد أي إعادة تحميل قسرية
 const readTab = (key, def, valid) => {
   try {
     const t = new URLSearchParams(location.search).get("tab") || sessionStorage.getItem(key);
@@ -88,7 +87,7 @@ export async function renderOwnerPanel(ctx, profile) {
     const box = app.querySelector("#tabc");
     box.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
     try {
-      await { home, hospitals, subreqs, plans, geo, specs, ads, reviews, notify, tickets }[tab](box, ok);
+      await { home, hospitals, subreqs, payments, plans, geo, specs, ads, reviews, notify, tickets }[tab](box, ok);
     } catch {
       if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
     }
@@ -311,7 +310,7 @@ export async function renderOwnerPanel(ctx, profile) {
 
   async function subreqs(box, ok) {
     const { data, error } = await sb.from("subscription_requests")
-      .select("id,hospital_id,plan_name,billing_period,amount,receipt_path,note,status,review_note,created_at")
+      .select("id,hospital_id,plan_name,billing_period,amount,receipt_path,note,status,review_note,created_at,payment_setting_id")
       .order("created_at", { ascending: false }).limit(100);
     if (error) {
       if (!ok()) return;
@@ -322,7 +321,6 @@ export async function renderOwnerPanel(ctx, profile) {
       throw error;
     }
 
-    // أسماء المنشآت تُجلب منفصلة، حتى لا نعتمد على تسمية العلاقة في PostgREST
     const ids = [...new Set(data.map((r) => r.hospital_id))];
     let names = {};
     if (ids.length) {
@@ -369,7 +367,6 @@ export async function renderOwnerPanel(ctx, profile) {
       if (msg) msg.textContent = "";
       const { error: er } = await sb.rpc("owner_review_subscription_request", { p_id: id, p_approve: approve, p_note: note });
       if (er) {
-        // نعرض نص الخطأ التقني في البطاقة مؤقتاً لتشخيص أي عطل بدقة
         const raw = [er.message, er.details, er.hint].filter(Boolean).join(" · ");
         if (msg) msg.textContent = raw || errMsg(er);
         return toast(errMsg(er), false);
@@ -386,6 +383,121 @@ export async function renderOwnerPanel(ctx, profile) {
       a.href = sg.signedUrl; a.target = "_blank"; a.rel = "noopener";
       document.body.appendChild(a); a.click(); a.remove();
     }));
+  }
+
+  // ================================================================ الحسابات البنكية
+  async function payments(box, ok) {
+    if (profile.role !== "super_admin") {
+      box.innerHTML = `<div class="card note"><p>هذه الصفحة مخصصة لمالك المنصة فقط.</p></div>`;
+      return;
+    }
+
+    const { data, error } = await sb.from("payment_settings")
+      .select("*")
+      .order("sort_order");
+    if (error) {
+      if (!ok()) return;
+      if (/PGRST205|42P01|does not exist/i.test(error.message || "")) {
+        box.innerHTML = `<div class="card note"><p>جدول الحسابات البنكية غير موجود بعد. شغّل ملف <code>payment-settings.sql</code> في Supabase ← SQL Editor.</p></div>`;
+        return;
+      }
+      throw error;
+    }
+    if (!ok()) return;
+
+    const money = (v) => `<bdi dir="ltr">${Number(v || 0).toLocaleString()}</bdi>`;
+    const date = (d) => esc(new Date(d).toLocaleDateString("ar"));
+    const banks = data || [];
+
+    const curLabel = (c) => c === "YER" ? "ريال يمني" : c === "SAR" ? "ريال سعودي" : "دولار أمريكي";
+
+    const row = (b) => `<div class="card">
+      <strong>${esc(b.bank_name)}</strong> <span class="badge ${b.is_active ? "ok" : "off"}">${b.is_active ? "فعال" : "متوقف"}</span>
+      <small class="mut">${esc(b.account_name)} · <span dir="ltr">${esc(b.account_number)}</span>
+        ${b.iban ? `· IBAN: <span dir="ltr">${esc(b.iban)}</span>` : ""}
+        · ${curLabel(b.currency)}
+        ${b.swift ? `· SWIFT: <span dir="ltr">${esc(b.swift)}</span>` : ""}</small>
+      ${b.note ? `<p class="mut smallnote">${esc(b.note)}</p>` : ""}
+      <div class="acts">
+        <button class="ghost sm" data-edit="${b.id}" type="button">تعديل</button>
+        <button class="ghost sm" data-tog="${b.id}" data-v="${b.is_active ? 0 : 1}" type="button">${b.is_active ? "إيقاف" : "تفعيل"}</button>
+        <button class="ghost sm danger" data-del="${b.id}" type="button">حذف</button>
+      </div>
+    </div>`;
+
+    box.innerHTML = `
+      <h2 class="sec">الحسابات البنكية</h2>
+      <button class="btn" id="addbank" type="button">+ إضافة حساب بنكي جديد</button>
+      <div style="margin-top:12px">${banks.length ? banks.map(row).join("") : `<div class="card empty"><p>لا توجد حسابات بنكية مضافة.</p></div>`}</div>`;
+
+    box.querySelector("#addbank").addEventListener("click", () => bankForm(box, null));
+    box.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => bankForm(box, banks.find((x) => x.id === Number(b.dataset.edit)))));
+    box.querySelectorAll("[data-tog]").forEach((b) => b.addEventListener("click", async () => {
+      const id = Number(b.dataset.id || b.dataset.tog);
+      const v = b.dataset.v === "1";
+      const { error: er } = await sb.from("payment_settings").update({ is_active: v }).eq("id", id);
+      if (er) return toast(errMsg(er), false);
+      toast(v ? "تم تفعيل الحساب" : "تم إيقاف الحساب");
+      draw();
+    }));
+    box.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+      const id = Number(b.dataset.del);
+      if (!confirm("تأكيد حذف الحساب البنكي؟")) return;
+      const { error: er } = await sb.from("payment_settings").delete().eq("id", id);
+      if (er) return toast(errMsg(er), false);
+      toast("تم الحذف");
+      draw();
+    }));
+  }
+
+  function bankForm(box, p) {
+    const isEdit = !!p;
+    const html = `<div class="card">
+      <h3>${isEdit ? "تعديل حساب بنكي" : "إضافة حساب بنكي جديد"}</h3>
+      <form id="bankf" novalidate>
+        <label>اسم البنك<input name="bank_name" required value="${esc(p?.bank_name || "")}"></label>
+        <label>اسم صاحب الحساب<input name="account_name" required value="${esc(p?.account_name || "")}"></label>
+        <label>رقم الحساب<input name="account_number" required value="${esc(p?.account_number || "")}"></label>
+        <label>رقم الآيبان (اختياري)<input name="iban" value="${esc(p?.iban || "")}"></label>
+        <label>العملة<select name="currency">
+          <option value="YER" ${p?.currency === "YER" ? "selected" : ""}>ريال يمني</option>
+          <option value="SAR" ${p?.currency === "SAR" ? "selected" : ""}>ريال سعودي</option>
+          <option value="USD" ${p?.currency === "USD" ? "selected" : ""}>دولار أمريكي</option>
+        </select></label>
+        <label>كود سويفت (اختياري)<input name="swift" value="${esc(p?.swift || "")}"></label>
+        <label>ملاحظة<input name="note" value="${esc(p?.note || "")}"></label>
+        <label>تفعيل<input type="checkbox" name="is_active" ${p?.is_active !== false ? "checked" : ""}></label>
+        <p class="msg" id="bankmsg" role="alert"></p>
+        <button class="btn" type="submit">${isEdit ? "تحديث" : "إضافة"}</button>
+        <button class="ghost wide" id="bankcancel" type="button">إلغاء</button>
+      </form>
+    </div>`;
+    box.innerHTML = html;
+
+    const f = box.querySelector("#bankf");
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(f);
+      const row = {
+        bank_name: fd.get("bank_name"),
+        account_name: fd.get("account_name"),
+        account_number: fd.get("account_number"),
+        iban: fd.get("iban") || null,
+        currency: fd.get("currency") || "YER",
+        swift: fd.get("swift") || null,
+        note: fd.get("note") || null,
+        is_active: fd.get("is_active") === "on",
+      };
+      const msg = box.querySelector("#bankmsg");
+      msg.textContent = "";
+      const { error } = isEdit
+        ? await sb.from("payment_settings").update(row).eq("id", p.id)
+        : await sb.from("payment_settings").insert(row);
+      if (error) return (msg.textContent = errMsg(error));
+      toast(isEdit ? "تم التحديث" : "تم الإضافة");
+      draw();
+    });
+    box.querySelector("#bankcancel").addEventListener("click", draw);
   }
 
   // ================================================================ المحافظات والمديريات
