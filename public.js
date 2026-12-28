@@ -31,11 +31,36 @@ export const filters = { tab: "doctors", q: "", city: "", spec: "", near: null }
 
 // تخزين مؤقت للمراجع شبه الثابتة (تخصصات، محافظات) طوال الجلسة، لتقليل الاستعلامات المكررة
 const refCache = {};
+const REF_TTL = 12 * 60 * 60 * 1000; // بيانات مرجعية عامة شبه ثابتة (تخصصات/محافظات): 12 ساعة
+const refKey = (k) => "tabeeb:ref:v1:" + k;
+function readRef(key, allowExpired) {
+  try {
+    const o = JSON.parse(localStorage.getItem(refKey(key)) || "null");
+    if (!o || !Array.isArray(o.v)) return null;
+    if (!allowExpired && Date.now() - Number(o.t || 0) > REF_TTL) return null;
+    return o.v;
+  } catch { return null; }
+}
+function writeRef(key, v) {
+  try { localStorage.setItem(refKey(key), JSON.stringify({ t: Date.now(), v })); } catch {}
+}
+const refOpts = (arr, sel) =>
+  arr.map((x) => `<option value="${x.id}" ${String(x.id) === String(sel) ? "selected" : ""}>${esc(x.name_ar)}</option>`).join("");
 async function cachedRef(sb, key, table, cols) {
   if (refCache[key]) return refCache[key];
-  const data = await must(sb.from(table).select(cols).eq("is_active", true).order(key === "specs" ? "sort_order" : "name_ar"));
-  refCache[key] = data;
-  return data;
+  const stored = readRef(key, false);
+  if (stored) { refCache[key] = stored; return stored; }
+  try {
+    const data = await must(sb.from(table).select(cols).eq("is_active", true).order(key === "specs" ? "sort_order" : "name_ar"));
+    refCache[key] = data;
+    writeRef(key, data);
+    return data;
+  } catch (e) {
+    // انقطاع الشبكة: نستعمل آخر نسخة مخزنة محلياً حتى لو انتهت مدتها
+    const stale = readRef(key, true);
+    if (stale) { refCache[key] = stale; return stale; }
+    throw e;
+  }
 }
 
 async function must(p) {
@@ -318,7 +343,58 @@ const FEATURES = [
 export async function renderHome(ctx) {
   const { sb, stale } = ctx;
   setTitle("");
-  shell(ctx, SKELETON);
+  // الهيكل الثابت (البطل والأقسام التعريفية) يظهر فوراً، والبيانات الحيّة تُملأ بعده،
+  // فيرى الزائر محتوى مفيداً بسرعة حتى على 2G بدل انتظار كل استعلامات Supabase.
+  shell(
+    ctx,
+    `<section class="hero-home">
+      <div class="hero-home-txt">
+        <span class="eyebrow">منصة طبية يمنية</span>
+        <h1>رعايتك الصحية تبدأ من هنا</h1>
+        <p class="hero-lead">اكتشف الأطباء والمنشآت الطبية، واعثر على الموعد المناسب لك بسهولة.</p>
+        <form id="hs" class="search-box">
+          <div class="sb-row">
+            <input name="q" placeholder="ابحث باسم الطبيب أو المستشفى" autocomplete="off" aria-label="كلمة البحث">
+            <select name="spec" aria-label="التخصص"><option value="">كل التخصصات</option></select>
+          </div>
+          <div class="sb-row">
+            <select name="city" aria-label="المحافظة"><option value="">كل المحافظات</option></select>
+            <div class="row2">
+              <button class="btn" name="tab" value="doctors" type="submit">بحث عن طبيب</button>
+              <button class="btn alt" name="tab" value="hospitals" type="submit">بحث عن مستشفى</button>
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <img class="hero-mark" src="logo-mark.webp" alt="" width="512" height="512" decoding="async">
+        <span class="pulse-line"></span>
+      </div>
+    </section>
+
+    <div id="home-dyn">
+      <section class="home-sec"><div class="skel" aria-busy="true" aria-label="جارٍ التحميل"><i class="h"></i><i></i><i></i><i></i></div></section>
+    </div>
+
+    <section class="about-band" id="about">
+      <h2 class="sec">لماذا طبيب؟</h2>
+      <div class="feat-grid">
+        ${FEATURES.map(([t, d, ic]) => `<div class="feat"><span class="feat-ic">${ic}</span><strong>${t}</strong><p>${d}</p></div>`).join("")}
+      </div>
+    </section>`
+  );
+
+  const f = ctx.app.querySelector("#hs");
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(f));
+    filters.q = v.q || "";
+    filters.city = v.city || "";
+    filters.spec = v.spec || "";
+    filters.tab = e.submitter?.value === "hospitals" ? "hospitals" : "doctors";
+    location.hash = "#/search";
+  });
+
   try {
     const [specs, cities, hospitals, ads, grouped] = await Promise.all([
       cachedRef(sb, "specs", "specialties", "id,name_ar"),
@@ -335,71 +411,29 @@ export async function renderHome(ctx) {
     const qmap = await queueMap(sb, [...duty, ...avail].map((x) => x.d.id));
     if (stale()) return;
 
-    const cityOpts = cities.map((c) => `<option value="${c.id}">${esc(c.name_ar)}</option>`).join("");
-    const specOpts = specs.map((x) => `<option value="${x.id}">${esc(x.name_ar)}</option>`).join("");
+    // نملأ القوائم مع الحفاظ على أي اختيار أدخله المستخدم أثناء التحميل
+    const curSpec = f.elements.spec.value;
+    const curCity = f.elements.city.value;
+    f.elements.spec.innerHTML = `<option value="">كل التخصصات</option>${refOpts(specs, curSpec)}`;
+    f.elements.city.innerHTML = `<option value="">كل المحافظات</option>${refOpts(cities, curCity)}`;
+
     const specCards = specs.map((x) => `<a class="spec" href="#/search" data-spec="${x.id}">${SP_ICON}<span>${esc(x.name_ar)}</span></a>`).join("");
     const list = (arr) => `<div class="list">${arr.join("")}</div>`;
-
-    shell(
-      ctx,
-      `<section class="hero-home">
-        <div class="hero-home-txt">
-          <span class="eyebrow">منصة طبية يمنية</span>
-          <h1>رعايتك الصحية تبدأ من هنا</h1>
-          <p class="hero-lead">اكتشف الأطباء والمنشآت الطبية، واعثر على الموعد المناسب لك بسهولة.</p>
-          <form id="hs" class="search-box">
-            <div class="sb-row">
-              <input name="q" placeholder="ابحث باسم الطبيب أو المستشفى" autocomplete="off" aria-label="كلمة البحث">
-              <select name="spec" aria-label="التخصص"><option value="">كل التخصصات</option>${specOpts}</select>
-            </div>
-            <div class="sb-row">
-              <select name="city" aria-label="المحافظة"><option value="">كل المحافظات</option>${cityOpts}</select>
-              <div class="row2">
-                <button class="btn" name="tab" value="doctors" type="submit">بحث عن طبيب</button>
-                <button class="btn alt" name="tab" value="hospitals" type="submit">بحث عن مستشفى</button>
-              </div>
-            </div>
-          </form>
-        </div>
-        <div class="hero-art" aria-hidden="true">
-          <img class="hero-mark" src="logo-mark.png" alt="" decoding="async">
-          <span class="pulse-line"></span>
-        </div>
-      </section>
-
+    const dyn = ctx.app.querySelector("#home-dyn");
+    if (!dyn) return;
+    dyn.innerHTML = `
       <section class="home-sec" id="specs">
         <div class="sec-head"><h2 class="sec">التخصصات الطبية</h2><a class="small" href="#/search">عرض الكل</a></div>
         ${specCards ? `<div class="spec-grid">${specCards}</div>` : `<p class="mut">لا توجد تخصصات منشورة بعد.</p>`}
       </section>
-
       <section class="home-sec" id="hospitals">
         <div class="sec-head"><h2 class="sec">المستشفيات والعيادات</h2><a class="small" href="#/search">عرض الكل</a></div>
         ${hospitals.length ? list(hospitals.map(hospitalCard)) : `<div class="card empty"><p>لا توجد منشآت منشورة بعد.</p></div>`}
       </section>
-
       ${duty.length ? `<section class="home-sec"><h2 class="sec">الأطباء المناوبون الآن</h2>${list(duty.map((x) => doctorCard(x.d, x.status, qmap[x.d.id])))}</section>` : ""}
       ${avail.length ? `<section class="home-sec"><h2 class="sec">متاحون للحجز</h2>${list(avail.map((x) => doctorCard(x.d, x.status, qmap[x.d.id])))}</section>` : ""}
-      ${ads.length ? `<section class="home-sec"><h2 class="sec">الإعلانات والعروض الطبية</h2><div class="ads">${ads.map(adCard).join("")}</div></section>` : ""}
-
-      <section class="about-band" id="about">
-        <h2 class="sec">لماذا طبيب؟</h2>
-        <div class="feat-grid">
-          ${FEATURES.map(([t, d, ic]) => `<div class="feat"><span class="feat-ic">${ic}</span><strong>${t}</strong><p>${d}</p></div>`).join("")}
-        </div>
-      </section>`
-    );
-
-    const f = ctx.app.querySelector("#hs");
-    f.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const v = Object.fromEntries(new FormData(f));
-      filters.q = v.q || "";
-      filters.city = v.city || "";
-      filters.spec = v.spec || "";
-      filters.tab = e.submitter?.value === "hospitals" ? "hospitals" : "doctors";
-      location.hash = "#/search";
-    });
-    ctx.app.querySelectorAll("[data-spec]").forEach((a) =>
+      ${ads.length ? `<section class="home-sec"><h2 class="sec">الإعلانات والعروض الطبية</h2><div class="ads">${ads.map(adCard).join("")}</div></section>` : ""}`;
+    dyn.querySelectorAll("[data-spec]").forEach((a) =>
       a.addEventListener("click", () => {
         filters.spec = a.dataset.spec;
         filters.q = "";
@@ -407,7 +441,12 @@ export async function renderHome(ctx) {
       })
     );
   } catch {
-    if (!stale()) fail(ctx);
+    if (stale()) return;
+    const dyn = ctx.app.querySelector("#home-dyn");
+    if (!dyn) return;
+    dyn.innerHTML = `<div class="card empty"><p>تعذر تحميل بيانات الصفحة. تحقق من الاتصال ثم أعد المحاولة.</p>
+      <button class="ghost reload" type="button">إعادة المحاولة</button></div>`;
+    dyn.querySelector(".reload")?.addEventListener("click", () => location.reload());
   }
 }
 
@@ -828,6 +867,7 @@ export async function renderDoctor(ctx, id) {
     if (qEl) {
       const qt = setInterval(async () => {
         if (!qEl.isConnected) return clearInterval(qt);
+        if (document.hidden) return; // لا نسحب بيانات في الخلفية والتبويب مخفي
         const t = await queueInfo(sb, d.id);
         if (t && qEl.isConnected) qEl.innerHTML = queueLine(t);
       }, 15000);

@@ -565,6 +565,7 @@ export async function renderPatient(ctx, profile) {
       pollQs();
       pollTimer = setInterval(() => {
         if (!box.isConnected) return clearInterval(pollTimer);
+        if (document.hidden) return; // توفير البيانات: لا تحديث والدور أثناء إخفاء التبويب
         pollQs();
       }, 15000);
     }
@@ -674,3 +675,5 @@ export async function renderPatient(ctx, profile) {
 
   draw();
 }
+
+export const __tabeebModuleVer = 82;

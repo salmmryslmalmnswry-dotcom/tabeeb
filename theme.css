@@ -770,7 +770,7 @@ a, button { transition: color var(--dur) var(--ease), background var(--dur) var(
 /* =====================================================================
    v5.3 | صفحة الدخول: الشعار الأصلي وحده، إيقاع مضغوط، أولوية للنموذج
    ملاحظة: لا تغيير في JavaScript — الصورة القديمة تُخفى بصرياً فقط
-   (تبقى في شجرة الوصول بنص alt) ويُعرض الشعار الأصلي icon-512.png.
+   (تبقى في شجرة الوصول بنص alt) ويُعرض الشعار الأصلي logo-mark.webp.
    ===================================================================== */
 /* 1) الهوية: الشعار وحده مدمجاً في الخلفية */
 .auth-hero .hero {
@@ -779,7 +779,7 @@ a, button { transition: color var(--dur) var(--ease), background var(--dur) var(
 }
 .auth-hero::before {
   content: ""; display: block; width: 112px; height: 112px; margin: 0 auto 2px;
-  background: url("icon-512.png") center / contain no-repeat;
+  background: url("logo-mark.webp") center / contain no-repeat;
   mix-blend-mode: multiply;
   -webkit-mask-image: radial-gradient(ellipse 74% 72% at 50% 50%, #000 62%, transparent 92%);
   mask-image: radial-gradient(ellipse 74% 72% at 50% 50%, #000 62%, transparent 92%);
@@ -829,10 +829,10 @@ a, button { transition: color var(--dur) var(--ease), background var(--dur) var(
   .auth input, .auth .btn { min-height: 50px; }
 }
 
-/* v5.4 | اعتماد الشعار الأصلي بخلفية شفافة (logo-mark.png)
+/* v5.4 | اعتماد الشعار الأصلي بخلفية شفافة (logo-mark.webp)
    بلا multiply ولا قناع: الخلفية شفافة أصلاً فيندمج الشعار طبيعياً. */
 .auth-hero::before {
-  background-image: url("logo-mark.png");
+  background-image: url("logo-mark.webp");
   mix-blend-mode: normal;
   -webkit-mask-image: none; mask-image: none;
 }
@@ -1037,7 +1037,7 @@ body.swupd-open {
 /* الشعار باهتاً داخل الغلاف البديل */
 .hhero-cover.ph::before {
   content: ""; position: absolute; inset: 0;
-  background: url("logo-mark.png") center / 84px no-repeat;
+  background: url("logo-mark.webp") center / 84px no-repeat;
   opacity: .12;
 }
 @media (min-width: 720px) {
@@ -1093,7 +1093,7 @@ body.swupd-open {
 .stars.avg .stars-fg svg { fill: #E0A32E; flex: none; }
 
 /* ===== v6.4 | الغلاف البديل يعرض شعار المنشأة، ورفع الغلاف ===== */
-.hhero-cover.ph::before { background-image: var(--ph-logo, url("logo-mark.png")); }
+.hhero-cover.ph::before { background-image: var(--ph-logo, url("logo-mark.webp")); }
 .cover-thumb {
   width: 128px; height: 72px; object-fit: cover;
   border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2);
@@ -1207,3 +1207,5 @@ body.swupd-open #prompts {
   font-size: var(--fs-xs); font-weight: 600; color: var(--text-2);
 }
 .shift-cap b { color: var(--brand); }
+
+:root{--test-ver:82;}

@@ -3,6 +3,11 @@ import { setTitle } from "./ui.js";
 // كل العمليات تمر عبر دوال قاعدة البيانات (check_in, set_queue_status, ...) التي تتحقق من الصلاحيات.
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const isNetworkError = (e) => {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  const m = `${e?.name || ""} ${e?.message || e || ""}`;
+  return /Failed to fetch|FetchError|NetworkError|network error|Load failed|fetch failed|ERR_INTERNET_DISCONNECTED|ERR_NETWORK|timed out|timeout/i.test(m);
+};
 const hhmm = (t) => String(t || "").slice(0, 5);
 
 // أيقونات الحالة: SVG بنفس سماكة الخط بدل إيموجي في العناوين
@@ -146,12 +151,23 @@ export function mountReception(ctx, box, h) {
     const mine = sub;
     if (!silent && mine !== "checkin") rc.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
     try {
-      if (mine === "checkin") viewCheckin(rc);
-      else if (mine === "queue") await viewQueue(rc, mine);
-      else if (mine === "late") await viewLate(rc, mine);
-      else await viewDocs(rc, mine);
-    } catch {
-      if (!silent && rc.isConnected) rc.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
+      if (mine === "checkin") {
+        viewCheckin(rc);
+      } else {
+        // دون إنترنت: لا ننتظر إعادة محاولات الشبكة؛ نعرض حالة عدم الاتصال مع إعادة المحاولة
+        if (navigator.onLine === false) {
+          if (silent) return;
+          throw new Error("OFFLINE");
+        }
+        if (mine === "queue") await viewQueue(rc, mine);
+        else if (mine === "late") await viewLate(rc, mine);
+        else await viewDocs(rc, mine);
+      }
+    } catch (e) {
+      if (!silent && rc.isConnected) {
+        rc.innerHTML = `<div class="card empty"><p>${isNetworkError(e) ? "لا يوجد اتصال بالإنترنت. تعذر تحميل البيانات." : "تعذر تحميل البيانات."}</p><button class="btn" type="button" data-retry>إعادة المحاولة</button></div>`;
+        rc.querySelector("[data-retry]")?.addEventListener("click", () => load(false));
+      }
     }
   }
 
@@ -346,7 +362,7 @@ export function mountReception(ctx, box, h) {
     rc.querySelector("#tsearch").addEventListener("input", (e) => drawToday(e.target.value));
     loadToday();
     // تحديث تلقائي كل 30 ثانية: تبقى القائمة حيّة بعد كل حضور دون إعادة تحميل
-    todayTimer = setInterval(() => { if (rc.isConnected) loadToday(); }, 30000);
+    todayTimer = setInterval(() => { if (rc.isConnected && !document.hidden) loadToday(); }, 30000);
 
     // ---------- حجز مباشر لمريض لا يملك حساباً (اسم + جوال) ----------
     const wf = rc.querySelector("#wf");
@@ -573,6 +589,7 @@ export function mountReception(ctx, box, h) {
   // تحديث تلقائي للطابور والمتأخرين كل 10 ثوانٍ، ويتوقف عند إزالة الواجهة
   const timer = setInterval(() => {
     if (!box.isConnected) return clearInterval(timer);
+    if (document.hidden) return;
     if (sub === "queue" || sub === "late") load(true);
   }, 10000);
 
@@ -585,23 +602,41 @@ export function mountReception(ctx, box, h) {
 export async function renderReceptionPanel(ctx, profile) {
   const { sb, app, stale, logout } = ctx;
   app.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
-  const { data: st } = await sb
-    .from("hospital_staff").select("hospital_id")
-    .eq("user_id", profile.id).eq("is_active", true).limit(1);
-  if (stale()) return;
   const head = (name) => `<header class="top ptop"><div class="who"><span class="brand">${esc(name || "طبيب | TABEEB")}</span>
     <small class="who-name">موظف استقبال · ${esc(profile.full_name)}</small></div><nav><button class="ghost out-btn" id="out" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg> خروج</button></nav></header>`;
   const out = () => app.querySelector("#out")?.addEventListener("click", logout);
+  // خطأ مؤقت (شبكة/خادم): لا يُعرض كـ«غير مرتبط بمنشأة» ولا يُطرد المستخدم؛ إعادة محاولة + خروج
+  const issue = (message) => {
+    app.innerHTML = head() + `<main class="wrap"><div class="card empty"><p>${esc(message)}</p>
+      <button class="btn" id="rretry" type="button">إعادة المحاولة</button></div></main>`;
+    out();
+    app.querySelector("#rretry")?.addEventListener("click", () => { renderReceptionPanel(ctx, profile); });
+  };
+
+  // دون إنترنت: حالة عدم الاتصال فوراً (بدل انتظار إعادة محاولات الشبكة) مع إعادة المحاولة والخروج
+  if (navigator.onLine === false) {
+    issue("لا يوجد اتصال بالإنترنت. تعذر تحميل بيانات المنشأة.");
+    return;
+  }
+
+  const { data: st, error: stErr } = await sb
+    .from("hospital_staff").select("hospital_id")
+    .eq("user_id", profile.id).eq("is_active", true).limit(1);
+  if (stale()) return;
+  if (stErr) {
+    issue(isNetworkError(stErr) ? "لا يوجد اتصال بالإنترنت. تعذر تحميل بيانات المنشأة." : "تعذر تحميل بيانات المنشأة. حاول مرة أخرى.");
+    return;
+  }
 
   if (!st || !st.length) {
     app.innerHTML = head() + `<main class="wrap"><div class="card empty"><p>حسابك غير مرتبط بمنشأة بعد. تواصل مع مدير المنشأة.</p></div></main>`;
     return out();
   }
-  const { data: h } = await sb.from("hospitals").select("id,slug,name_ar,status").eq("id", st[0].hospital_id).single();
+  const { data: h, error: he } = await sb.from("hospitals").select("id,slug,name_ar,status").eq("id", st[0].hospital_id).single();
   if (stale()) return;
-  if (!h) {
-    app.innerHTML = head() + `<main class="wrap"><div class="card empty"><p>تعذر تحميل بيانات المنشأة.</p></div></main>`;
-    return out();
+  if (he || !h) {
+    issue(isNetworkError(he) ? "لا يوجد اتصال بالإنترنت. تعذر تحميل بيانات المنشأة." : "تعذر تحميل بيانات المنشأة. حاول مرة أخرى.");
+    return;
   }
   setTitle(h.name_ar);
   app.innerHTML = head(h.name_ar) + `<main class="wrap" id="rbox"></main>`;
@@ -615,8 +650,13 @@ export async function renderReceptionPanel(ctx, profile) {
 export async function renderDisplay(ctx, slug) {
   const { sb, app, stale } = ctx;
   app.innerHTML = `<div class="disp"><p class="loading">جارٍ التحميل…</p></div>`;
-  const { data: hs } = await sb.from("hospitals").select("name_ar").eq("slug", slug).eq("status", "active").limit(1);
+  const { data: hs, error: he } = await sb.from("hospitals").select("name_ar").eq("slug", slug).eq("status", "active").limit(1);
   if (stale()) return;
+  if (he) {
+    app.innerHTML = `<div class="disp"><h1>تعذر تحميل شاشة الانتظار</h1><p>${isNetworkError(he) ? "لا يوجد اتصال بالإنترنت." : "حدث خطأ مؤقت."}</p><button class="btn" id="dretry" type="button">إعادة المحاولة</button></div>`;
+    app.querySelector("#dretry")?.addEventListener("click", () => location.reload());
+    return;
+  }
   if (!hs || !hs.length) {
     app.innerHTML = `<div class="disp"><h1>المنشأة غير موجودة</h1></div>`;
     return;
@@ -626,6 +666,7 @@ export async function renderDisplay(ctx, slug) {
 
   const tick = async () => {
     if (!body.isConnected) return clearInterval(timer);
+    if (document.hidden) return;
     const { data, error } = await sb.rpc("display_queue", { p_hospital_slug: slug });
     if (error || !body.isConnected) return;
     body.innerHTML = data.length
@@ -638,3 +679,5 @@ export async function renderDisplay(ctx, slug) {
   const timer = setInterval(tick, 5000);
   tick();
 }
+
+export const __tabeebModuleVer = 82;

@@ -8,6 +8,11 @@ let stopNotesWatch = null;
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const isNetworkError = (e) => {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  const m = `${e?.name || ""} ${e?.message || e || ""}`;
+  return /Failed to fetch|FetchError|NetworkError|network error|Load failed|fetch failed|ERR_INTERNET_DISCONNECTED|ERR_NETWORK|timed out|timeout/i.test(m);
+};
 const hhmm = (t) => String(t || "").slice(0, 5);
 const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const addDays = (n) => {
@@ -159,10 +164,31 @@ export async function renderHospitalAdmin(ctx, profile) {
   const { sb, app, stale, logout } = ctx;
   app.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
 
-  const { data: st } = await sb
+  // حالة تعذر مؤقت (شبكة/خادم): لا تُعرض كـ«غير مرتبط بمنشأة» ولا يُطرد المستخدم؛ إعادة محاولة + خروج
+  const issue = (message) => {
+    app.innerHTML = `<header class="top ptop"><div class="who"><span class="brand">طبيب | TABEEB</span></div>
+      <nav><button class="ghost out-btn" id="out" type="button">خروج</button></nav></header>
+      <main class="wrap"><div class="card empty"><p>${esc(message)}</p>
+      <button class="btn" id="hretry" type="button">إعادة المحاولة</button></div></main>`;
+    app.querySelector("#out")?.addEventListener("click", logout);
+    app.querySelector("#hretry")?.addEventListener("click", () => { renderHospitalAdmin(ctx, profile); });
+  };
+
+  // دون إنترنت: حالة عدم الاتصال فوراً (بدل انتظار إعادة محاولات الشبكة) مع إعادة المحاولة والخروج
+  if (navigator.onLine === false) {
+    issue("لا يوجد اتصال بالإنترنت. تعذر تحميل بيانات المنشأة.");
+    return;
+  }
+
+  const { data: st, error: stErr } = await sb
     .from("hospital_staff").select("hospital_id")
     .eq("user_id", profile.id).eq("staff_role", "hospital_admin").eq("is_active", true).limit(1);
   if (stale()) return;
+
+  if (stErr) {
+    issue(isNetworkError(stErr) ? "لا يوجد اتصال بالإنترنت. تعذر تحميل بيانات المنشأة." : "تعذر تحميل بيانات المنشأة. حاول مرة أخرى.");
+    return;
+  }
 
   if (!st || !st.length) {
     app.innerHTML = `<header class="top ptop"><div class="who"><span class="brand">طبيب | TABEEB</span></div>
@@ -174,11 +200,11 @@ export async function renderHospitalAdmin(ctx, profile) {
 
   const { data: h0, error: he } = await sb.from("hospitals").select("id,slug,name_ar,description,address,phone,logo_url,cover_urls,lat,lng,working_hours,cancel_policy_hours,status").eq("id", st[0].hospital_id).single();
   if (stale()) return;
-  if (h0) setTitle(h0.name_ar);
   if (he || !h0) {
-    app.innerHTML = `<main class="wrap"><div class="card empty"><p>تعذر تحميل بيانات المنشأة.</p></div></main>`;
+    issue(isNetworkError(he) ? "لا يوجد اتصال بالإنترنت. تعذر تحميل بيانات المنشأة." : "تعذر تحميل بيانات المنشأة. حاول مرة أخرى.");
     return;
   }
+  if (h0) setTitle(h0.name_ar);
 
   let h = h0;
   const TAB_KEY = "tabeeb:tab:hospital";
@@ -660,7 +686,7 @@ export async function renderHospitalAdmin(ctx, profile) {
 
   async function reception(box) {
     box.innerHTML = "";
-    mountReception({ sb }, box, h);
+    mountReception({ sb, profile }, box, h);
   }
 
   async function notes(box, ok) {
@@ -1187,3 +1213,5 @@ export async function renderHospitalAdmin(ctx, profile) {
 
   draw();
 }
+
+export const __tabeebModuleVer = 82;

@@ -1,14 +1,44 @@
 // TABEEB | المرحلة 2: تسجيل الدخول والأدوار وحماية المسارات.
 // الحماية الحقيقية في قاعدة البيانات (RLS). هذا الملف يتحكم في العرض فقط.
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
+// مكتبة Supabase مستضافة محلياً (ملف واحد بدل سلسلة طلبات CDN) وتعمل دون إنترنت بعد أول زيارة
+const { createClient } = window.supabase || {};
+if (typeof createClient !== "function") throw new Error("تعذر تحميل مكتبة Supabase المحلية (vendor/supabase-2.120.0.min.js)");
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import { renderHome, renderSearch, renderHospital, renderDoctor, renderSupport, renderNotFound } from "./public.js";
-import { flushQueue, cacheClear, queueClear } from "./idb.js";
+import { flushQueue, cacheClear, queueClear, cacheGet, cacheSet } from "./idb.js";
 import { setTitle } from "./ui.js";
 import { enablePush } from "./push.js";
 
-// لوحات الأدوار تُحمَّل عند الحاجة فقط، فيصل زائر الدليل العام أسرع (أقل كود يُحمَّل عند أول فتح)
-const lazy = (file, name) => (...args) => import(file).then((m) => m[name](...args));
+// إصدار التطبيق يُحمل في عنوان الصفحة نفسها (?__v=82) ليكون مرجعاً حيّاً يقرأه الـ SW من عنوان العميل.
+// يضبط هنا أيضاً لأول زيارة غير محكومة بالـ SW (أو صفحة من الشبكة) قبل تسجيل العامل.
+const APP_VERSION = 82;
+const VERSION_PARAM = "__v";
+try {
+  const u = new URL(location.href);
+  if (u.searchParams.get(VERSION_PARAM) !== String(APP_VERSION)) {
+    u.searchParams.set(VERSION_PARAM, String(APP_VERSION));
+    history.replaceState(history.state, "", u.href);
+  }
+} catch {}
+
+// لوحات الأدوار تُحمَّل عند الحاجة فقط. لا تخزين وقت التشغيل هنا:
+// كل الوحدات ضمن كاش إصدارها الذي يُبنى كاملاً وقت تثبيت الـ SW.
+const lazy = (file, name) => async (...args) => {
+  let m;
+  try {
+    m = await import(file);
+  } catch (e) {
+    console.error("module load failed:", file, e);
+    viewModuleProblem();
+    return;
+  }
+  if (typeof m[name] !== "function") {
+    console.error("module export missing:", file, name);
+    viewModuleProblem();
+    return;
+  }
+  return m[name](...args);
+};
 const renderHospitalAdmin = lazy("./hospital.js", "renderHospitalAdmin");
 const renderBook = lazy("./patient.js", "renderBook");
 const renderPatient = lazy("./patient.js", "renderPatient");
@@ -17,6 +47,23 @@ const renderDisplay = lazy("./reception.js", "renderDisplay");
 const renderOwnerPanel = lazy("./owner.js", "renderOwnerPanel");
 
 const app = document.getElementById("app");
+
+// شاشة الإقلاع الثابتة في index.html: تُخفى عند أول محتوى حقيقي يُرسم (وليس أثناء loading/skeleton)
+const bootSplash = document.getElementById("boot-splash");
+if (bootSplash) {
+  const hideSplash = () => {
+    if (app.querySelector(".loading")) return;
+    splashObs.disconnect();
+    // لا نكشف التطبيق قبل جاهزية ملفات التنسيق (كي لا يظهر بلا تنسيق لحظة على الشبكات البطيئة)
+    Promise.resolve(window.__tabeebCssReady).then(() => {
+      bootSplash.classList.add("boot-hide");
+      setTimeout(() => bootSplash.remove(), 250);
+    });
+  };
+  const splashObs = new MutationObserver(hideSplash);
+  splashObs.observe(app, { childList: true, subtree: true });
+  hideSplash();
+}
 
 const ROLE_ROUTE = {
   patient: "patient",
@@ -40,7 +87,7 @@ const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // ---------- التحقق من الإعدادات ----------
-if (!SUPABASE_URL.startsWith("https://") || SUPABASE_URL.includes("PUT_YOUR")) {
+if ((!SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.startsWith("http://127.0.0.1:8831")) || SUPABASE_URL.includes("PUT_YOUR")) {
   app.innerHTML = `<div class="setup card"><h1>إعداد ناقص</h1>
     <p>افتح الملف <b dir="ltr">config.js</b> وضع رابط مشروع Supabase في <b dir="ltr">SUPABASE_URL</b>.</p></div>`;
   throw new Error("SUPABASE_URL not configured");
@@ -86,7 +133,7 @@ let recoveryMode = false; // true أثناء معالجة رابط استعاد�
 
 const AUTH_BRAND = `
   <aside class="auth-hero">
-    <img class="hero" src="logo.webp" alt="TABEEB طبيب">
+    <img class="hero" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="TABEEB طبيب" width="1" height="1">
     <h2>صحتك أولاً… وكل شيء في مكان واحد</h2>
     <p>احجز مواعيدك، تابع دورك، واعثر على المستشفيات والعيادات والأطباء بسهولة.</p>
     <ul class="auth-feats" aria-hidden="true"><li>حجز مواعيد سريع</li><li>متابعة الدور</li><li>دليل المنشآت والأطباء</li></ul>
@@ -380,7 +427,7 @@ function viewPanel(p) {
   </main>`;
 
   document.getElementById("out").addEventListener("click", async () => {
-    await sb.auth.signOut();
+    await signOutLocal();
     location.hash = "#/login";
   });
 
@@ -410,79 +457,196 @@ function viewPanel(p) {
 
 // ---------- الملف الشخصي والتوجيه ----------
 let profileErr = "";
-async function loadProfile(uid) {
-  for (let i = 0; i < 3; i++) {
-    const { data, error } = await sb.from("profiles").select("id, full_name, phone, role, is_active").eq("id", uid).maybeSingle();
-    if (error) { console.error("profile load error:", error); profileErr = ` (رمز: ${error.status || error.code || "?"} - ${String(error.message || "").slice(0, 80)})`; }
-    if (data) return data;
-    await new Promise((r) => setTimeout(r, 400));
+
+// خروج محلي مضمون: يزيل الجلسة من هذا الجهاز ويُطلق SIGNED_OUT (فتُنظّف البيانات المحلية) ثم يحاول إبلاغ الخادم.
+// ضروري لزر الخروج أثناء انقطاع الإنترنت (الخروج العام في المكتبة لا يزيل الجلسة إن فشل طلبه الشبكي).
+async function signOutLocal() {
+  try {
+    await sb.auth.signOut({ scope: "local" });
+  } catch {
+    try { await sb.auth.signOut(); } catch {}
   }
-  return null;
+}
+
+// تمييز فشل الشبكة عن رد الخادم: فشل الشبكة لا يُطرد المستخدم ولا يُعتد به دليلاً على صلاحية الحساب.
+function isNetworkFailure(e) {
+  if (!e) return false;
+  try { if (navigator.onLine === false) return true; } catch {}
+  const m = `${e.name || ""} ${e.message || e || ""}`.toLowerCase();
+  return /failed to fetch|fetcherror|fetch failed|networkerror|network error|load failed|err_internet_disconnected|err_network|authretryablefetch|timed out|timeout|econnrefused|enotfound/.test(m);
+}
+
+// نسخة الملف الشخصي المحلية: للعرض فقط، مقيدة بالحقول الضرورية، ولا تُستخدم لأي قرار صلاحية (RLS والخادم هما المرجع).
+function cleanProfile(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = typeof raw.id === "string" ? raw.id : "";
+  const role = typeof raw.role === "string" ? raw.role : "";
+  if (!id || !ROLE_LABEL[role]) return null;
+  return {
+    id,
+    full_name: typeof raw.full_name === "string" ? raw.full_name.slice(0, 200) : "",
+    phone: typeof raw.phone === "string" ? raw.phone.slice(0, 60) : null,
+    role,
+    is_active: raw.is_active === true,
+  };
+}
+
+async function loadProfile(uid) {
+  profileErr = "";
+  let lastErr = null;
+  let offlineNow = false;
+  try { offlineNow = navigator.onLine === false; } catch {}
+  // عند العلم بانقطاع الاتصال لا ننتظر محاولات الشبكة (قد تستغرق ثواني)؛ ننتقل مباشرة للنسخة المحلية للعرض.
+  for (let i = 0; !offlineNow && i < 3; i++) {
+    let data = null, error = null;
+    try {
+      // نعطّل إعادة المحاولات الداخلية لمكتبة Supabase (1+2+4 ثوانٍ) ونتحكم بمهلة قصيرة هنا
+      let q = sb
+        .from("profiles")
+        .select("id, full_name, phone, role, is_active")
+        .eq("id", uid)
+        .maybeSingle();
+      if (typeof q.retry === "function") q = q.retry(false);
+      const r = await q;
+      data = r?.data ?? null;
+      error = r?.error ?? null;
+    } catch (e) {
+      error = e;
+    }
+    if (!error) {
+      // رد خادم صريح: لا يوجد صف أو حساب معطّل → مسار الخروج الحالي (وليس استخدام النسخة المحلية)
+      if (data == null) return { status: "missing" };
+      const p = cleanProfile(data);
+      if (!p || p.id !== uid) return { status: "error", error: new Error("BAD_PROFILE") };
+      if (!p.is_active) return { status: "inactive", profile: p };
+      // لا نحفظ إلا بعد نجاح الشبكة ومعرفة أن الحساب نشط لحظتها؛ المفتاح مربوط بـ uid
+      try { await cacheSet("profile:" + uid, p); } catch {}
+      return { status: "ok", profile: p };
+    }
+    lastErr = error;
+    profileErr = ` (رمز: ${error.status || error.code || "?"} - ${String(error.message || "").slice(0, 80)})`;
+    console.error("profile load error:", error);
+    if (!isNetworkFailure(error)) return { status: "error", error };
+    let online = true;
+    try { online = navigator.onLine !== false; } catch {}
+    if (!online) break;
+    if (i < 2) await new Promise((r) => setTimeout(r, 400));
+  }
+  // فشل شبكة فقط (أو الجهاز غير متصل): نستخدم نسخة محلية لنفس uid (إن وُجدت) للعرض دون أي قرار صلاحية
+  let cached = null;
+  try {
+    const row = await cacheGet("profile:" + uid); // يعيد الصف المحفوظ { key, value, savedAt } (نفس عقد cacheGet في idb.js)
+    cached = cleanProfile(row?.value);
+  } catch {}
+  if (cached && cached.id === uid && cached.is_active) return { status: "cached", profile: cached, error: lastErr };
+  return { status: "offline", error: lastErr };
+}
+
+async function readSession() {
+  try {
+    const r = await sb.auth.getSession();
+    return { session: r?.data?.session || null, error: r?.error || null };
+  } catch (e) {
+    return { session: null, error: e };
+  }
+}
+
+function viewModuleProblem() {
+  setTitle("تعذر فتح اللوحة");
+  app.innerHTML = `<main class="wrap"><div class="card empty">
+    <h2>تعذر فتح اللوحة</h2>
+    <p>لم يكتمل تحميل ملفات اللوحة. تحقق من الاتصال ثم أعد المحاولة.</p>
+    <button class="btn" id="mretry" type="button">إعادة المحاولة</button></div></main>`;
+  app.querySelector("#mretry")?.addEventListener("click", () => location.reload());
+}
+
+// حالة عدم اتصال/خطأ في تحميل الحساب: لا نطرد المستخدم ولا نعرض لوحة بلا ملف صالح.
+function viewProfileProblem(kind) {
+  setTitle("تعذر الاتصال");
+  const offline = kind === "offline";
+  const sessionIssue = kind === "session";
+  const title = offline ? "لا يوجد اتصال بالإنترنت" : sessionIssue ? "تعذر التحقق من الجلسة" : "تعذر تحميل الحساب";
+  const text = offline
+    ? "لم نتمكن من جلب بيانات حسابك، ولا توجد نسخة محفوظة على هذا الجهاز. تحقق من الاتصال ثم أعد المحاولة. لم يتم تسجيل خروجك."
+    : sessionIssue
+      ? "تعذر التحقق من جلستك دون إنترنت. لم يتم تسجيل خروجك؛ أعد المحاولة عند عودة الاتصال."
+      : "حدث خطأ مؤقت أثناء تحميل بيانات حسابك. لم يتم تسجيل خروجك. حاول مرة أخرى.";
+  app.innerHTML = `<main class="wrap"><div class="card empty">
+    <h2>${esc(title)}</h2><p>${esc(text)}</p>
+    <div class="acts"><button class="btn" id="pretry" type="button">إعادة المحاولة</button>
+    <button class="ghost" id="plogout" type="button">تسجيل الخروج</button></div></div></main>`;
+  app.querySelector("#pretry")?.addEventListener("click", () => { route(); });
+  app.querySelector("#plogout")?.addEventListener("click", async () => {
+    await signOutLocal();
+    if (location.hash !== "#/login") location.hash = "#/login";
+    else route();
+  });
 }
 
 let routeToken = 0;
 
 async function openPanel(session, hash, stale) {
-  const p = await loadProfile(session.user.id);
+  const r = await loadProfile(session.user.id);
   if (stale()) return;
-  if (!p || !p.is_active) {
+  if (r.status === "missing" || r.status === "inactive") {
     flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم." + profileErr;
-    await sb.auth.signOut();
+    await signOutLocal();
     return;
   }
+  if (r.status === "offline" || r.status === "error") {
+    viewProfileProblem(r.status === "offline" ? "offline" : "error");
+    return;
+  }
+  const p = r.profile;
   const mine = "app/" + ROLE_ROUTE[p.role];
   if (hash !== mine) {
     location.hash = "#/" + mine; // يعيد استدعاء route بعد hashchange
     return;
   }
-  if (p.role === "hospital_admin") {
-    const logout = async () => {
-      await sb.auth.signOut();
-      location.hash = "#/login";
-    };
-    return renderHospitalAdmin({ sb, app, stale, logout }, p);
-  }
-  if (p.role === "super_admin") {
-    const logout = async () => {
-      await sb.auth.signOut();
-      location.hash = "#/login";
-    };
-    return renderOwnerPanel({ sb, app, stale, logout }, p);
-  }
-  if (p.role === "receptionist") {
-    const logout = async () => {
-      await sb.auth.signOut();
-      location.hash = "#/login";
-    };
-    return renderReceptionPanel({ sb, app, stale, logout }, p);
-  }
-  if (p.role === "patient") {
-    const logout = async () => {
-      await sb.auth.signOut();
-      location.hash = "#/login";
-    };
-    return renderPatient({ sb, app, stale, logout, normalizePhone }, p);
-  }
+  const logout = async () => {
+    await signOutLocal();
+    location.hash = "#/login";
+  };
+  if (p.role === "hospital_admin") return renderHospitalAdmin({ sb, app, stale, logout }, p);
+  if (p.role === "super_admin") return renderOwnerPanel({ sb, app, stale, logout }, p);
+  if (p.role === "receptionist") return renderReceptionPanel({ sb, app, stale, logout }, p);
+  if (p.role === "patient") return renderPatient({ sb, app, stale, logout, normalizePhone }, p);
   viewPanel(p);
+}
+
+async function profileOrProblem(session, stale) {
+  const r = await loadProfile(session.user.id);
+  if (stale()) return null;
+  if (r.status === "missing" || r.status === "inactive") {
+    flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم." + profileErr;
+    await signOutLocal();
+    return null;
+  }
+  if (r.status === "offline" || r.status === "error") {
+    viewProfileProblem(r.status === "offline" ? "offline" : "error");
+    return null;
+  }
+  return r.profile;
 }
 
 async function route() {
   const t = ++routeToken;
   const stale = () => t !== routeToken;
   const hash = location.hash.replace(/^#\/?/, "");
-  const {
-    data: { session },
-  } = await sb.auth.getSession();
+  const { session, error: sessionErr } = await readSession();
   if (stale()) return;
 
   if (recoveryMode) return; // رابط استعادة قيد المعالجة؛ لا نشغّل التوجيه العادي حتى يُنهي المستخدم تعيين كلمته
 
   const [seg, arg] = hash.split("/");
   const ctx = { sb, app, session, stale };
+  // فشل شبكي أثناء التحقق من الجلسة (مثلاً توكن منتهٍ بلا إنترنت): لا نعتبره خروجاً ولا نعيد لشاشة الدخول
+  const sessionNetworkIssue = !session && sessionErr && isNetworkFailure(sessionErr);
 
   if (seg === "login" || seg === "register" || seg === "forgot" || seg === "app") {
     if (!session || seg === "forgot") {
       if (seg === "app") {
+        if (sessionNetworkIssue) return viewProfileProblem("session");
         location.hash = "#/login";
         return;
       }
@@ -498,17 +662,13 @@ async function route() {
   }
   if (seg === "book" && arg) {
     if (!session) {
+      if (sessionNetworkIssue) return viewProfileProblem("session");
       afterLogin = hash;
       location.hash = "#/login";
       return;
     }
-    const p = await loadProfile(session.user.id);
-    if (stale()) return;
-    if (!p || !p.is_active) {
-      flash = "الحساب غير مفعّل أو غير موجود. تواصل مع الدعم." + profileErr;
-      await sb.auth.signOut();
-      return;
-    }
+    const p = await profileOrProblem(session, stale);
+    if (!p) return;
     return renderBook({ sb, app, stale, profile: p }, arg, hash.split("/")[2]);
   }
   if (seg === "display" && arg) return renderDisplay(ctx, decodeURIComponent(arg));
@@ -553,34 +713,97 @@ sb.auth.onAuthStateChange((event) => {
 route();
 
 // ===================== المرحلة 10: PWA والعمل دون إنترنت =====================
+const swInitialController = "serviceWorker" in navigator ? navigator.serviceWorker.controller : null;
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", async () => {
-    let asked = false;
-    let reloaded = false;
-    const reload = () => { if (!reloaded) { reloaded = true; location.reload(); } };
+  // التسجيل لا يجب أن ينتظر حدث load: التطبيق يُحمَّل كوحدة ديناميكية وقد يكون load اكتمل قبل تنفيذه،
+  // خصوصاً على الشبكات البطيئة — وهذا ما كان يمنع تفعيل الـ SW في أول زيارة.
+  const UPDATE_TIMEOUT_MS = 8000;
+  const initSW = async () => {
+    let reg = null;
+    let pendingWorker = null; // العامل الذي وافق المستخدم على تفعيله في هذا التبويب
+    let pendingTimer = null;
+    let reloading = false;
+    const watched = new WeakSet();
 
-    const showBar = (reg, title) => {
+    const clearPending = () => {
+      pendingWorker = null;
+      if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+    };
+    const failUpdate = (msg) => {
+      clearPending();
+      const bar = document.getElementById("swupd");
+      if (!bar) return;
+      const span = bar.querySelector("span");
+      const btn = bar.querySelector("button");
+      if (span) span.textContent = msg || "تعذر إكمال التحديث. حاول مرة أخرى.";
+      if (btn) { btn.disabled = false; btn.textContent = "إعادة المحاولة"; }
+    };
+    // إعادة التحميل تحدث فقط بعد تحقق فعلي: العامل المتوقع مفعّل (activated) وهو المتحكم الحالي للصفحة.
+    // لا مهلة تعيد التحميل تلقائياً؛ انتهاء المهلة يعرض خطأ مع إعادة المحاولة فقط.
+    const reloadIfTransferred = (w) => {
+      if (reloading || !w) return;
+      if (w.state !== "activated") return;
+      if (reg?.active !== w) return;
+      // تغيّر المتحكم فعلاً عن المتحكم الذي بدأت به الصفحة (وليس مجرد انتهاء حالة العامل)
+      const ctrl = navigator.serviceWorker.controller;
+      if (!ctrl || ctrl === swInitialController) return;
+      reloading = true;
+      clearPending();
+      location.reload();
+    };
+    const armTimeout = (w) => {
+      if (pendingTimer) clearTimeout(pendingTimer);
+      pendingTimer = setTimeout(() => {
+        if (pendingWorker === w) failUpdate("تعذر إكمال التحديث خلال الوقت المتوقع. حاول مرة أخرى.");
+      }, UPDATE_TIMEOUT_MS);
+    };
+    const watchWorker = (w) => {
+      if (!w || watched.has(w)) return;
+      watched.add(w);
+      w.addEventListener("statechange", () => {
+        if (pendingWorker !== w) return;
+        if (w.state === "redundant") return failUpdate("تعذر إكمال التحديث. حاول مرة أخرى.");
+        reloadIfTransferred(w);
+      });
+    };
+
+    const showBar = (title) => {
       if (document.getElementById("swupd")) return;
       const d = document.createElement("div");
       d.id = "swupd";
       d.className = "update-bar";
       d.innerHTML = `<span></span><button class="btn sm" type="button">إعادة التحميل</button>`;
-      d.querySelector("span").textContent = title;
-      const close = () => {
-        d.remove();
-        document.body.classList.remove("swupd-open");
-        document.body.style.removeProperty("--swupd-h");
-      };
-      d.querySelector("button").addEventListener("click", () => {
+      const span = d.querySelector("span");
+      const btn = d.querySelector("button");
+      span.textContent = title;
+      btn.addEventListener("click", () => {
+        if (pendingWorker) return;
         if (!confirm("قد تفقد ما لم تحفظه. إعادة التحميل الآن؟")) return;
         const w = reg?.waiting;
-        if (!w) return reload();
-        asked = true;
-        // بلا clients.claim لا تصل controllerchange لهذا التبويب: ننتظر تفعيل النسخة ثم نعيد التحميل
-        w.addEventListener("statechange", () => { if (w.state === "activated") reload(); });
-        w.postMessage({ type: "SKIP_WAITING" });
-        close();
-        setTimeout(reload, 4000); // احتياط إن لم تُطلق حالة التفعيل
+        if (w) {
+          pendingWorker = w;
+          btn.disabled = true;
+          span.textContent = "جارٍ تجهيز التحديث…";
+          watchWorker(w);
+          armTimeout(w);
+          try {
+            w.postMessage({ type: "SKIP_WAITING" });
+          } catch {
+            failUpdate("تعذر إكمال التحديث. حاول مرة أخرى.");
+            return;
+          }
+          reloadIfTransferred(w);
+          return;
+        }
+        const ctrl = navigator.serviceWorker.controller;
+        if (ctrl && ctrl !== swInitialController && ctrl.state === "activated") {
+          // تبويب آخر أكمل التفعيل والتحكم بهذه الصفحة بالفعل؛ الضغط هنا تأكيد صريح لإعادة التحميل
+          reloading = true;
+          clearPending();
+          location.reload();
+          return;
+        }
+        failUpdate("لا يوجد تحديث جاهز للتفعيل الآن. حاول مرة أخرى.");
       });
       document.body.classList.add("swupd-open");
       document.body.appendChild(d);
@@ -589,21 +812,40 @@ if ("serviceWorker" in navigator) {
     };
 
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      // احتياط فقط: بعد إزالة claim نادراً ما يحدث، ولا نعيد تحميل إلا التبويب الذي أكّد
-      if (asked) reload();
+      // لا نعيد التحميل إلا للتبويب الذي أكّد التحديث وبعد أن صار العامل المتوقع هو المتحكم فعلاً
+      if (pendingWorker) reloadIfTransferred(pendingWorker);
     });
 
     try {
-      const reg = await navigator.serviceWorker.register("./sw.js");
-      if (reg.waiting) showBar(reg, "تحديث جديد متاح");
+      reg = await navigator.serviceWorker.register("./sw.js");
+      // بعد اكتمال التنقل الحالي إلى إصدار الصفحة هذا، نسمح للعامل النشط بتنظيف كاشات الإصدارات التي لم يعد لها عملاء.
+      if (navigator.serviceWorker.controller) {
+        try { navigator.serviceWorker.controller.postMessage({ type: "CLEANUP" }); } catch {}
+      }
+      if (reg.waiting) {
+        // أول تثبيت حقيقي (لا يوجد عامل نشط سابق): نفعّله ليعمل التطبيق دون إنترنت دون انتظار إعادة تحميل المستخدم.
+        // إن وُجد عامل نشط سابق (حتى لو كانت هذه الصفحة غير محكومة بعد) فهذا تحديث ينتظر موافقة المستخدم.
+        if (!reg.active) reg.waiting.postMessage({ type: "SKIP_WAITING" });
+        else showBar("تحديث جديد متاح");
+      }
       reg.addEventListener("updatefound", () => {
         const nw = reg.installing;
-        nw?.addEventListener("statechange", () => {
-          if (nw.state === "installed" && navigator.serviceWorker.controller) showBar(reg, "تحديث جديد متاح");
+        if (!nw) return;
+        nw.addEventListener("statechange", () => {
+          // أول تثبيت (لا يوجد عامل نشط سابق): تفعيل تلقائي بلا شريط؛ التحديثات اللاحقة تنتظر موافقة المستخدم
+          if (nw.state === "installed") {
+            if (!reg.active) {
+              try { nw.postMessage({ type: "SKIP_WAITING" }); } catch {}
+            } else {
+              showBar("تحديث جديد متاح");
+            }
+          }
         });
       });
     } catch {}
-  });
+  };
+  if (document.readyState === "complete") initSW();
+  else window.addEventListener("load", initSW, { once: true });
 }
 
 // شريط ثابت يُعلم المستخدم أن البيانات قد تكون قديمة أثناء انقطاع الإنترنت
@@ -711,3 +953,5 @@ window.addEventListener("beforeinstallprompt", (e) => {
   showInstallPrompt();
 });
 setTimeout(showNotifyPrompt, 2500);
+
+window.__TABEEB_TEST_VER = 82;

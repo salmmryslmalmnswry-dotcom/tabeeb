@@ -102,11 +102,23 @@ export async function renderOwnerPanel(ctx, profile) {
     const my = ++seq;
     const ok = () => my === seq && !stale();
     const box = app.querySelector("#tabc");
+    if (!box) return;
+    const fail = (offline) => {
+      if (!ok()) return;
+      box.innerHTML = `<div class="card empty"><p>${offline ? "لا يوجد اتصال بالإنترنت. تعذر تحميل البيانات." : "تعذر تحميل البيانات."}</p>
+        <button class="btn" type="button" id="oretry">إعادة المحاولة</button></div>`;
+      box.querySelector("#oretry")?.addEventListener("click", () => { if (ok()) show(); });
+    };
+    // دون إنترنت: حالة عدم الاتصال فوراً (بدل انتظار إعادة محاولات الشبكة) مع إعادة المحاولة
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return fail(true);
     box.innerHTML = `<p class="loading">جارٍ التحميل…</p>`;
     try {
       await { home, hospitals, subreqs, payments, plans, geo, specs, ads, reviews, notify, tickets }[tab](box, ok);
-    } catch {
-      if (ok()) box.innerHTML = `<div class="card empty"><p>تعذر تحميل البيانات.</p></div>`;
+    } catch (e) {
+      if (ok()) {
+        const offline = typeof navigator !== "undefined" && navigator.onLine === false || /Failed to fetch|FetchError|NetworkError|network error|Load failed|fetch failed|ERR_INTERNET_DISCONNECTED|ERR_NETWORK|timed out|timeout/i.test(`${e?.name || ""} ${e?.message || e || ""}`);
+        fail(offline);
+      }
     }
   }
 
@@ -695,3 +707,5 @@ export async function renderOwnerPanel(ctx, profile) {
 
   draw();
 }
+
+export const __tabeebModuleVer = 82;

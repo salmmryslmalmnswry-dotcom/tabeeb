@@ -1,11 +1,12 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
+  <meta name="x-test-ver" content="82">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#F6F8FA">
   <meta name="color-scheme" content="light">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://lznnjybcvxresqeayfwp.supabase.co wss://lznnjybcvxresqeayfwp.supabase.co https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' http://127.0.0.1:8831 https://lznnjybcvxresqeayfwp.supabase.co wss://lznnjybcvxresqeayfwp.supabase.co https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="description" content="طبيب | TABEEB: دليل المستشفيات والعيادات والأطباء في مكان واحد، احجز موعدك وتابع دورك لحظة بلحظة.">
   <title>طبيب | TABEEB — دليل المستشفيات والعيادات وحجز المواعيد</title>
@@ -27,22 +28,48 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="طبيب">
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231B5FAA'/%3E%3Cpath d='M28 14h8v14h14v8H36v14h-8V36H14v-8h14z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://lznnjybcvxresqeayfwp.supabase.co" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- تنسيق حرج مضمّن لشاشة الإقلاع: تُرسم فور وصول HTML قبل أي CSS خارجي (أهم شيء على 2G).
+       ملفات CSS الكاملة تُحمَّل عبر boot-check.js (مع preload) فلا تحجب أول رسم. -->
+  <style>
+    html, body { margin: 0; }
+    body { background: #F6F8FA; }
+    .boot-splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; background: #F6F8FA; color: #0F2A3D; }
+    .boot-splash, .boot-splash * { font-family: Tahoma, "Segoe UI", system-ui, -apple-system, sans-serif; }
+    .boot-splash img { width: 96px; height: 96px; object-fit: contain; }
+    .boot-splash h1 { font-size: 1.9rem; line-height: 1.3; margin: 0; font-weight: 700; color: #0F2A3D; }
+    .boot-splash p { margin: 0; color: #5A6B7A; font-size: 1rem; }
+    .boot-splash .boot-load { margin-top: 12px; color: #1B5FAA; font-weight: 600; font-size: .9rem; }
+    .boot-splash.boot-hide { opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+    #boot-splash:not(.boot-hide) ~ #app { display: none; }
+  </style>
+  <link rel="preload" as="style" href="styles.css">
+  <link rel="preload" as="style" href="./theme.css">
+  <link rel="preload" as="script" href="vendor/supabase-2.120.0.min.js" fetchpriority="high">
+  <link rel="modulepreload" href="boot-check.js">
+  <link rel="modulepreload" href="app.js">
   <link rel="modulepreload" href="public.js">
-  <link rel="modulepreload" href="config.js">
-  <link rel="modulepreload" href="ui.js">
-  <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="./theme.css">
+  <link rel="modulepreload" href="config.js" fetchpriority="low">
+  <link rel="modulepreload" href="ui.js" fetchpriority="low">
+  <link rel="modulepreload" href="idb.js" fetchpriority="low">
+  <link rel="modulepreload" href="push.js" fetchpriority="low">
+  <link rel="modulepreload" href="map.js" fetchpriority="low">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
+  <!-- شاشة إقلاع ثابتة: تُرسم فور وصول CSS قبل تحميل JS (مهمة على 2G)، ويخفيها app.js عند أول محتوى حقيقي -->
+  <div id="boot-splash" class="boot-splash" role="status" aria-live="polite">
+    <img src="logo-mark.webp" alt="" width="96" height="96" decoding="async">
+    <h1>طبيب | TABEEB</h1>
+    <p>دليلك الطبي في اليمن</p>
+    <span class="boot-load">جارٍ التحميل…</span>
+  </div>
   <p id="route-announcer" class="sr" aria-live="polite" aria-atomic="true"></p>
   <div id="app"><p class="loading">جارٍ التحميل…</p></div>
   <noscript>يتطلب التطبيق تفعيل JavaScript.</noscript>
+  <script src="vendor/supabase-2.120.0.min.js"></script>
   <script type="module" src="boot-check.js"></script>
 </body>
 </html>
