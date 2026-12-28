@@ -1,9 +1,9 @@
-// TABEEB v83 — Service Worker: إصدار واحد لكل كاش، وكتابة فقط وقت التثبيت.
+// TABEEB v84 — Service Worker: إصدار واحد لكل كاش، وكتابة فقط وقت التثبيت.
 // - كل ملفات التطبيق (HTML/CSS/JS/الوحدات الكسولة/الخطوط/الأيقونات) تُنسخ في كاش الإصدار وقت install ثم لا تُكتب أبداً وقت التشغيل.
-// - هوية إصدار الصفحة في عنوانها (?__v=83)؛ والـ SW يقرأ عنوان العميل الحيّ عبر clients.get عند كل طلب.
+// - هوية إصدار الصفحة في عنوانها (?__v=84)؛ والـ SW يقرأ عنوان العميل الحيّ عبر clients.get عند كل طلب.
 // - عميل بإصدار مختلف يُخدم من كاش إصداره فقط (إن وُجد)؛ والعميل مجهول الإصدار لا يستلم أي وحدة تشغيلية، بل وحدة تحديث آمنة فقط.
 // - لا يتدخل في طلبات Supabase الحيّة (rest/auth/realtime/sign) — فقط الصور العامة من storage.
-const VERSION = 83;
+const VERSION = 84;
 const VERSION_PARAM = "__v";
 const CACHE = `tabeeb-shell-v${VERSION}`;
 const SHELL_PREFIX = "tabeeb-shell-";
@@ -28,7 +28,7 @@ const SHELL_URLS = SHELL.map((p) => new URL(p, BASE).href);
 
 // وحدة آمنة تُقدَّم فقط لعميل مجهول الإصدار أو لطلب وحدة من إصدار غير متاح:
 // لا تُخلط مع أي إصدار، وتعرض رسالة تحديث مع زر إعادة تحميل (التحميل يعيد الصفحة من كاش الإصدار النشط).
-const UPDATE_STUB = `/* TABEEB v83 safe update notice for a stale/unknown client */
+const UPDATE_STUB = `/* TABEEB v84 safe update notice for a stale/unknown client */
 function __tabeebShowUpdateNotice() {
   try {
     if (window.__tabeebUpdateNoticeShown) return;
@@ -192,7 +192,7 @@ self.addEventListener("activate", (e) => {
       }
       // نتحكم بالعملاء الموجودين فقط عند الترقية من إصدار قديم محكوم (لينتقلوا إلى هذا الإصدار بعد تأكيد المستخدم).
       // أول تثبيت بلا عملاء محكومين لا يستحوذ على الصفحة الأولى: فسياقها غير محدد الإصدار في المتصفح حتى أول تنقل
-      // لاحق (تُطبَّع تنقلاته إلى ?__v=83)، فلا نخدم وحدة تشغيلية لعميل مجهول الإصدار ولا نعيد تحميله قسرياً.
+      // لاحق (تُطبَّع تنقلاته إلى ?__v=84)، فلا نخدم وحدة تشغيلية لعميل مجهول الإصدار ولا نعيد تحميله قسرياً.
       const controlled = await self.clients.matchAll({ type: "window" });
       if (controlled.length) await self.clients.claim();
       await cleanupShellCaches();
@@ -237,7 +237,7 @@ function blockedResponse(req, url) {
   });
 }
 
-// التنقل: دائماً من كاش الإصدار النشط، وبعنوان يحمل رقم الإصدار (?__v=83) قبل تحميل أي سكربت.
+// التنقل: دائماً من كاش الإصدار النشط، وبعنوان يحمل رقم الإصدار (?__v=84) قبل تحميل أي سكربت.
 async function handleNavigate(req, url) {
   if (url.searchParams.get(VERSION_PARAM) !== String(VERSION)) {
     const target = new URL(url.href);

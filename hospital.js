@@ -496,8 +496,8 @@ export async function renderHospitalAdmin(ctx, profile) {
       <h2>إضافة نوبات</h2>
       <form id="qsf" class="qsf" novalidate>
         <div class="qsf-dates">
-          <label>من تاريخ<input type="date" name="from" id="qfrom" value="${from}" required></label>
-          <label>إلى تاريخ<input type="date" name="to" id="qto" value="${iso(addDays(6))}" required></label>
+          <label>من تاريخ<input type="date" name="from" id="qfrom" value="${from}" required><small class="mut" id="qfrom-day"></small></label>
+          <label>إلى تاريخ<input type="date" name="to" id="qto" value="${iso(addDays(6))}" required><small class="mut" id="qto-day"></small></label>
         </div>
 
         <div class="qsf-sec">
@@ -581,6 +581,8 @@ export async function renderHospitalAdmin(ctx, profile) {
     const qsf = body.querySelector("#qsf");
     const qfrom = body.querySelector("#qfrom");
     const qto = body.querySelector("#qto");
+    const qfromDay = body.querySelector("#qfrom-day");
+    const qtoDay = body.querySelector("#qto-day");
     const qmsg = body.querySelector("#qmsg");
     const qsave = body.querySelector("#qsave");
     const dayBtns = [...body.querySelectorAll("[data-dow]")];
@@ -601,15 +603,20 @@ export async function renderHospitalAdmin(ctx, profile) {
     body.querySelector('[data-preset="work"]').addEventListener("click", () => setDays([0, 1, 2, 3, 4]));
     body.querySelector('[data-preset="all"]').addEventListener("click", () => setDays([0, 1, 2, 3, 4, 5, 6]));
 
-    // لو اختار نفس التاريخ (يوم واحد)، نحدد له يوم الأسبوع لهذا التاريخ تلقائياً
-    const syncSingleDay = () => {
+    // إظهار اسم اليوم مباشرةً تحت كل تاريخ + تحديد اليوم تلقائياً إن كان التاريخ واحداً
+    const syncDateLabels = () => {
       if (qfrom.value && qto.value && qfrom.value > qto.value) qto.value = qfrom.value;
+      if (qfromDay) qfromDay.textContent = qfrom.value ? `اليوم: ${dayName(qfrom.value)}` : "";
+      if (qtoDay) qtoDay.textContent = qto.value ? `اليوم: ${dayName(qto.value)}` : "";
       if (qfrom.value && qto.value && qfrom.value === qto.value) {
         setDays([new Date(qfrom.value + "T00:00:00").getDay()]);
       }
     };
-    qfrom.addEventListener("change", syncSingleDay);
-    qto.addEventListener("change", syncSingleDay);
+    qfrom.addEventListener("change", syncDateLabels);
+    qfrom.addEventListener("input", syncDateLabels);
+    qto.addEventListener("change", syncDateLabels);
+    qto.addEventListener("input", syncDateLabels);
+    syncDateLabels();
 
     const syncPeriods = () => {
       qsf.querySelectorAll(".qsf-period").forEach((el) => {
