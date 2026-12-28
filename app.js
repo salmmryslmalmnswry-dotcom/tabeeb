@@ -87,7 +87,7 @@ const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // ---------- التحقق من الإعدادات ----------
-if ((!SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.startsWith("http://127.0.0.1:8831")) || SUPABASE_URL.includes("PUT_YOUR")) {
+if (!SUPABASE_URL.startsWith("https://") || SUPABASE_URL.includes("PUT_YOUR")) {
   app.innerHTML = `<div class="setup card"><h1>إعداد ناقص</h1>
     <p>افتح الملف <b dir="ltr">config.js</b> وضع رابط مشروع Supabase في <b dir="ltr">SUPABASE_URL</b>.</p></div>`;
   throw new Error("SUPABASE_URL not configured");
@@ -953,5 +953,3 @@ window.addEventListener("beforeinstallprompt", (e) => {
   showInstallPrompt();
 });
 setTimeout(showNotifyPrompt, 2500);
-
-window.__TABEEB_TEST_VER = 82;

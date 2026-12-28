@@ -675,5 +675,3 @@ export async function renderPatient(ctx, profile) {
 
   draw();
 }
-
-export const __tabeebModuleVer = 82;

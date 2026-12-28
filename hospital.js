@@ -1213,5 +1213,3 @@ export async function renderHospitalAdmin(ctx, profile) {
 
   draw();
 }
-
-export const __tabeebModuleVer = 82;

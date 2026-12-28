@@ -679,5 +679,3 @@ export async function renderDisplay(ctx, slug) {
   const timer = setInterval(tick, 5000);
   tick();
 }
-
-export const __tabeebModuleVer = 82;

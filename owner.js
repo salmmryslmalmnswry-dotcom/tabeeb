@@ -707,5 +707,3 @@ export async function renderOwnerPanel(ctx, profile) {
 
   draw();
 }
-
-export const __tabeebModuleVer = 82;

@@ -1207,5 +1207,3 @@ body.swupd-open #prompts {
   font-size: var(--fs-xs); font-weight: 600; color: var(--text-2);
 }
 .shift-cap b { color: var(--brand); }
-
-:root{--test-ver:82;}
