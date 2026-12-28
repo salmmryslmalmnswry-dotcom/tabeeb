@@ -445,8 +445,14 @@ export async function renderHospitalAdmin(ctx, profile) {
 
     // ترتيب الأيام للعرض من السبت إلى الجمعة (مع إبقاء القيمة 0=الأحد..6=السبت كما في قاعدة البيانات)
     const DAY_ORDER = [6, 0, 1, 2, 3, 4, 5];
-    const savedDays = new Set(sched.map((s) => Number(s.weekday)));
-    const initDays = savedDays.size ? savedDays : new Set([0, 1, 2, 3, 4]);
+    const todayDow = new Date(from + "T00:00:00").getDay();
+    const initDays = new Set([todayDow]);
+    const nextDateForDow = (dow) => {
+      const d = new Date(from + "T00:00:00");
+      const diff = (dow - d.getDay() + 7) % 7;
+      d.setDate(d.getDate() + diff);
+      return iso(d);
+    };
     const findDef = (type, fallback) => {
       const x = sched.find((s) => s.shift_type === type);
       return x ? { start: hhmm(x.start_time), end: hhmm(x.end_time), max: x.max_patients } : fallback;
@@ -495,14 +501,9 @@ export async function renderHospitalAdmin(ctx, profile) {
     <section class="card">
       <h2>إضافة نوبات</h2>
       <form id="qsf" class="qsf" novalidate>
-        <div class="qsf-dates">
-          <label>من تاريخ<input type="date" name="from" id="qfrom" value="${from}" required><small class="mut" id="qfrom-day"></small></label>
-          <label>إلى تاريخ<input type="date" name="to" id="qto" value="${iso(addDays(6))}" required><small class="mut" id="qto-day"></small></label>
-        </div>
-
         <div class="qsf-sec">
           <div class="qsf-h">
-            <span>الأيام</span>
+            <span>1. اختر اليوم</span>
             <span class="qsf-quick">
               <button class="link-btn" type="button" data-preset="work">الأحد–الخميس</button>
               <button class="link-btn" type="button" data-preset="all">كل الأيام</button>
@@ -511,10 +512,18 @@ export async function renderHospitalAdmin(ctx, profile) {
           <div class="chips" id="qdays">
             ${DAY_ORDER.map((i) => `<button type="button" class="chip ${initDays.has(i) ? "on" : ""}" data-dow="${i}" aria-pressed="${initDays.has(i)}">${DAYS[i]}</button>`).join("")}
           </div>
+          <div class="qsf-picked" id="qpicked" aria-live="polite"></div>
+          <details class="qsf-range" id="qrange">
+            <summary>تكرار لفترة أخرى (اختياري)</summary>
+            <div class="qsf-dates">
+              <label>من تاريخ<input type="date" name="from" id="qfrom" value="${from}"><small class="mut" id="qfrom-day"></small></label>
+              <label>إلى تاريخ<input type="date" name="to" id="qto" value="${iso(addDays(13))}"><small class="mut" id="qto-day"></small></label>
+            </div>
+          </details>
         </div>
 
         <div class="qsf-sec">
-          <div class="qsf-h"><span>الفترات</span></div>
+          <div class="qsf-h"><span>2. اختر الفترة</span></div>
           <div class="qsf-period" data-period="morning">
             <label class="qsf-chk"><input type="checkbox" name="m_on" ${mOn ? "checked" : ""}><b>صباحية</b></label>
             <div class="qsf-fields">
@@ -579,13 +588,28 @@ export async function renderHospitalAdmin(ctx, profile) {
     };
 
     const qsf = body.querySelector("#qsf");
+    const qrange = body.querySelector("#qrange");
     const qfrom = body.querySelector("#qfrom");
     const qto = body.querySelector("#qto");
     const qfromDay = body.querySelector("#qfrom-day");
     const qtoDay = body.querySelector("#qto-day");
+    const qpicked = body.querySelector("#qpicked");
     const qmsg = body.querySelector("#qmsg");
     const qsave = body.querySelector("#qsave");
     const dayBtns = [...body.querySelectorAll("[data-dow]")];
+
+    const selectedDows = () => dayBtns.filter((b) => b.classList.contains("on")).map((b) => Number(b.dataset.dow));
+    const renderPickedDates = () => {
+      const dows = selectedDows();
+      if (!dows.length) {
+        qpicked.innerHTML = `<span class="mut">اضغط على يوم واحد أو أكثر ليظهر تاريخه هنا.</span>`;
+        return;
+      }
+      const list = dows.map((dow) => ({ dow, dt: nextDateForDow(dow) })).sort((a, b) => a.dt.localeCompare(b.dt));
+      qpicked.innerHTML = list.map(({ dow, dt }) =>
+        `<span class="qsf-date-pill"><b>${dt === from ? "اليوم" : dt === tom ? "غداً" : DAYS[dow]}</b> <span dir="ltr">${esc(dt)}</span></span>`
+      ).join("");
+    };
 
     const setDays = (list) => {
       const set = new Set(list);
@@ -594,29 +618,29 @@ export async function renderHospitalAdmin(ctx, profile) {
         b.classList.toggle("on", on);
         b.setAttribute("aria-pressed", String(on));
       });
+      renderPickedDates();
     };
 
     dayBtns.forEach((b) => b.addEventListener("click", () => {
       const on = b.classList.toggle("on");
       b.setAttribute("aria-pressed", String(on));
+      renderPickedDates();
     }));
     body.querySelector('[data-preset="work"]').addEventListener("click", () => setDays([0, 1, 2, 3, 4]));
     body.querySelector('[data-preset="all"]').addEventListener("click", () => setDays([0, 1, 2, 3, 4, 5, 6]));
 
-    // إظهار اسم اليوم مباشرةً تحت كل تاريخ + تحديد اليوم تلقائياً إن كان التاريخ واحداً
+    // إظهار اسم اليوم مباشرةً تحت كل تاريخ داخل خيار التكرار
     const syncDateLabels = () => {
       if (qfrom.value && qto.value && qfrom.value > qto.value) qto.value = qfrom.value;
       if (qfromDay) qfromDay.textContent = qfrom.value ? `اليوم: ${dayName(qfrom.value)}` : "";
       if (qtoDay) qtoDay.textContent = qto.value ? `اليوم: ${dayName(qto.value)}` : "";
-      if (qfrom.value && qto.value && qfrom.value === qto.value) {
-        setDays([new Date(qfrom.value + "T00:00:00").getDay()]);
-      }
     };
     qfrom.addEventListener("change", syncDateLabels);
     qfrom.addEventListener("input", syncDateLabels);
     qto.addEventListener("change", syncDateLabels);
     qto.addEventListener("input", syncDateLabels);
     syncDateLabels();
+    renderPickedDates();
 
     const syncPeriods = () => {
       qsf.querySelectorAll(".qsf-period").forEach((el) => {
@@ -628,14 +652,15 @@ export async function renderHospitalAdmin(ctx, profile) {
     qsf.querySelectorAll('.qsf-period input[type="checkbox"]').forEach((c) => c.addEventListener("change", syncPeriods));
     syncPeriods();
 
-    // حساب أيام الأسبوع الموجودة فعلاً بين تاريخين
-    const dowsInRange = (aDate, bDate) => {
-      const out = new Set();
+    // حساب أيام الأسبوع الموجودة فعلاً بين تاريخين (عند استخدام التكرار لفترة مخصصة)
+    const datesInRangeForDows = (aDate, bDate, dows) => {
+      const set = new Set(dows);
+      const out = [];
       let cur = new Date(aDate + "T00:00:00");
       const end = new Date(bDate + "T00:00:00");
       let guard = 0;
       while (cur <= end && guard < 370) {
-        out.add(cur.getDay());
+        if (set.has(cur.getDay())) out.push(iso(cur));
         cur.setDate(cur.getDate() + 1);
         guard++;
       }
@@ -645,15 +670,21 @@ export async function renderHospitalAdmin(ctx, profile) {
     qsf.addEventListener("submit", async (e) => {
       e.preventDefault();
       qmsg.textContent = "";
-      const fDate = qfrom.value;
-      const tDate = qto.value;
-      if (!fDate || !tDate || tDate < fDate) return (qmsg.textContent = "تحقق من تاريخ البداية والنهاية.");
-
-      const chosenDays = dayBtns.filter((b) => b.classList.contains("on")).map((b) => Number(b.dataset.dow));
+      const chosenDays = selectedDows();
       if (!chosenDays.length) return (qmsg.textContent = "اختر يوماً واحداً على الأقل.");
-      const rangeDays = dowsInRange(fDate, tDate);
-      const validDays = chosenDays.filter((d) => rangeDays.has(d));
-      if (!validDays.length) return (qmsg.textContent = "الأيام المختارة غير موجودة ضمن نطاق التواريخ المحدد.");
+
+      const useRange = !!qrange?.open;
+      let targetDates;
+      if (useRange) {
+        const fDate = qfrom.value;
+        const tDate = qto.value;
+        if (!fDate || !tDate || tDate < fDate) return (qmsg.textContent = "تحقق من تاريخ البداية والنهاية.");
+        targetDates = datesInRangeForDows(fDate, tDate, chosenDays);
+        if (!targetDates.length) return (qmsg.textContent = "الأيام المختارة غير موجودة ضمن نطاق التواريخ المحدد.");
+      } else {
+        targetDates = chosenDays.map((dow) => nextDateForDow(dow)).sort();
+      }
+      const validDays = [...new Set(targetDates.map((dt) => new Date(dt + "T00:00:00").getDay()))];
 
       const periods = [];
       if (qsf.elements.m_on.checked) {
@@ -671,7 +702,7 @@ export async function renderHospitalAdmin(ctx, profile) {
       qsave.disabled = true;
       qsave.textContent = "جارٍ إضافة النوبات…";
       try {
-        // نحفظ/نحدّث قواعد الأيام والفترات المختارة ثم نولّد النوبات عبر دالة generate_shifts الرسمية
+        // نحفظ/نحدّث قواعد الأيام والفترات المختارة ثم نولّد التواريخ المحددة فقط عبر generate_shifts
         const toInsert = [];
         const toUpdate = [];
         for (const dow of validDays) {
@@ -700,8 +731,13 @@ export async function renderHospitalAdmin(ctx, profile) {
           const { error: insErr } = await sb.from("doctor_schedules").insert(toInsert);
           if (insErr) throw insErr;
         }
-        const { data: n, error: genErr } = await sb.rpc("generate_shifts", { p_doctor_id: id, p_from: fDate, p_to: tDate });
-        if (genErr) throw genErr;
+        // نولّد كل تاريخ مختار بدقة حتى لا تتولّد أيام غير مختارة من قواعد قديمة
+        const genResults = await Promise.all(
+          targetDates.map((dt) => sb.rpc("generate_shifts", { p_doctor_id: id, p_from: dt, p_to: dt }))
+        );
+        const badGen = genResults.find((r) => r.error);
+        if (badGen) throw badGen.error;
+        const n = genResults.reduce((acc, r) => acc + (Number(r.data) || 0), 0);
         toast(n > 0 ? `تمت إضافة ${n} نوبة جديدة` : "النوبات موجودة مسبقاً في هذه التواريخ (أو داخل إجازة).");
         reload();
       } catch (err) {

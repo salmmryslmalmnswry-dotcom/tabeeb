@@ -1217,6 +1217,16 @@ body.swupd-open #prompts {
 .qsf-quick { display: flex; gap: 10px; }
 .link-btn { background: none; border: 0; padding: 2px 4px; color: var(--brand); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
 .link-btn:hover { text-decoration: underline; }
+.qsf-picked { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; font-size: var(--fs-xs); }
+.qsf-date-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 999px;
+  background: var(--brand-soft); color: var(--brand-ink);
+  font-size: var(--fs-xs); font-variant-numeric: tabular-nums;
+}
+.qsf-range { margin-top: 2px; }
+.qsf-range > summary { cursor: pointer; font-size: var(--fs-xs); color: var(--brand); font-weight: 600; list-style-position: inside; }
+.qsf-range[open] > .qsf-dates { margin-top: 8px; }
 .qsf-period {
   border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px;
   background: var(--bg); display: grid; gap: 8px; transition: opacity .15s ease;

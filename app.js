@@ -9,9 +9,9 @@ import { flushQueue, cacheClear, queueClear, cacheGet, cacheSet } from "./idb.js
 import { setTitle } from "./ui.js";
 import { enablePush } from "./push.js";
 
-// إصدار التطبيق يُحمل في عنوان الصفحة نفسها (?__v=84) ليكون مرجعاً حيّاً يقرأه الـ SW من عنوان العميل.
+// إصدار التطبيق يُحمل في عنوان الصفحة نفسها (?__v=85) ليكون مرجعاً حيّاً يقرأه الـ SW من عنوان العميل.
 // يضبط هنا أيضاً لأول زيارة غير محكومة بالـ SW (أو صفحة من الشبكة) قبل تسجيل العامل.
-const APP_VERSION = 84;
+const APP_VERSION = 85;
 const VERSION_PARAM = "__v";
 try {
   const u = new URL(location.href);
