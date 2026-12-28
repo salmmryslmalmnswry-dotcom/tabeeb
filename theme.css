@@ -1241,9 +1241,14 @@ body.swupd-open #prompts {
 .sh-day:first-of-type { border-top: 0; padding-top: 4px; }
 .sh-day-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: var(--fs-sm); color: var(--text); }
 .sh-day-h span { color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.sh-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--bg); margin-top: 6px; }
+.sh-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--bg); margin-top: 6px; }
 .sh-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .sh-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ghost.danger-btn { color: var(--danger); border-color: rgba(179, 50, 31, .28); }
+.ghost.danger-btn:hover { background: rgba(179, 50, 31, .06); border-color: var(--danger); }
+.photorow { flex-wrap: wrap; }
+.receipt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.receipt-row .receipt-state { margin-top: 0; }
 .sh-abs summary { list-style: none; cursor: pointer; }
 .sh-abs summary::-webkit-details-marker { display: none; }
 .sh-abs[open] { width: 100%; }

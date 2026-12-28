@@ -332,7 +332,8 @@ export async function renderHospitalAdmin(ctx, profile) {
       <h2>${d ? "تعديل طبيب" : "إضافة طبيب"}</h2>
       ${d ? `<label>صورة الطبيب
         <div class="photorow">${d.photo_url ? `<img class="av" src="${esc(d.photo_url)}">` : `<div class="av">${esc((d.full_name || "؟").charAt(0))}</div>`}
-        <input type="file" id="dphoto" class="filein" accept="image/jpeg,image/png,image/webp"><label for="dphoto" class="btn alt sm filebtn">اختر صورة…</label></div>
+        <input type="file" id="dphoto" class="filein" accept="image/jpeg,image/png,image/webp"><label for="dphoto" class="btn alt sm filebtn">اختر صورة…</label>
+        ${d.photo_url ? `<button type="button" class="ghost sm danger-btn" id="dphoto-del">حذف الصورة</button>` : ""}</div>
         <span class="mut small-note">صورة واضحة للطبيب، بحجم أقل من 3 ميجابايت</span></label>`
         : `<p class="mut">يمكنك إضافة صورة الطبيب بعد حفظه، بالضغط على "تعديل".</p>`}
       <label>الاسم<input name="full_name" value="${esc(v.full_name)}" required></label>
@@ -365,6 +366,21 @@ export async function renderHospitalAdmin(ctx, profile) {
       } catch (er) {
         toast(errMsg(er), false);
         e.target.disabled = false;
+      }
+    });
+    box.querySelector("#dphoto-del")?.addEventListener("click", async (e) => {
+      if (!confirm("حذف صورة الطبيب؟")) return;
+      e.currentTarget.disabled = true;
+      try {
+        const { error: ue } = await sb.from("doctors").update({ photo_url: null }).eq("id", d.id);
+        if (ue) throw ue;
+        try { await sb.storage.from("hospital-media").remove([`${h.id}/doctors/${d.id}.jpg`]); } catch {}
+        d.photo_url = null;
+        toast("تم حذف الصورة");
+        doctorForm(box, d);
+      } catch (er) {
+        toast(errMsg(er), false);
+        e.currentTarget.disabled = false;
       }
     });
     f.addEventListener("submit", async (e) => {
@@ -491,6 +507,7 @@ export async function renderHospitalAdmin(ctx, profile) {
                     <select data-sub="${esc(s.id)}"><option value="">بدون طبيب بديل</option>${others.map((o) => `<option value="${esc(o.id)}">${esc(o.full_name)}</option>`).join("")}</select>
                     <button class="btn sm" data-absent="${esc(s.id)}" type="button">تأكيد الغياب</button>
                   </div></details>`}
+                ${s.booked_count === 0 ? `<button class="ghost sm danger-btn" data-delshift="${esc(s.id)}" data-lbl="${esc(`${SHIFT[s.shift_type] || ""} ${s.shift_date} ${hhmm(s.start_time)}–${hhmm(s.end_time)}`)}" type="button">حذف</button>` : ""}
               </div>
             </div>`;
           }).join("")}
@@ -764,6 +781,25 @@ export async function renderHospitalAdmin(ctx, profile) {
     body.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () =>
       run(sb.from("doctor_shifts").update({ is_closed: b.dataset.val === "true" }).eq("id", b.dataset.close), "تم التحديث")
     ));
+    body.querySelectorAll("[data-delshift]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm(`حذف النوبة نهائياً؟\n${b.dataset.lbl}`)) return;
+      b.disabled = true;
+      const { data, error } = await sb.from("doctor_shifts").delete().eq("id", b.dataset.delshift).eq("booked_count", 0).select("id");
+      if (error) {
+        b.disabled = false;
+        const msg = String(error.message || "");
+        if (/foreign key|23503|violates/i.test(msg)) {
+          return toast("لا يمكن حذف نوبة مرتبطة بسجل حجوزات، يمكنك إغلاقها بدلاً من ذلك.", false);
+        }
+        return toast(errMsg(error), false);
+      }
+      if (!data || !data.length) {
+        b.disabled = false;
+        return toast("لم تُحذف النوبة — قد تحتوي حجوزات أو تحتاج تفعيل صلاحية الحذف في قاعدة البيانات.", false);
+      }
+      toast("تم حذف النوبة");
+      reload();
+    }));
     body.querySelectorAll("[data-absent]").forEach((b) => b.addEventListener("click", () => {
       const sel = body.querySelector(`[data-sub="${b.dataset.absent}"]`);
       if (confirm("تأكيد تسجيل الغياب؟ سيُرسل إشعار للمرضى المحجوزين.")) {
@@ -971,11 +1007,13 @@ export async function renderHospitalAdmin(ctx, profile) {
     box.innerHTML = `
     <section class="card"><h2>غلاف المنشأة</h2>
       <div class="photorow">${h.cover_urls?.[0] ? `<img class="cover-thumb" src="${esc(h.cover_urls[0])}" alt="">` : `<div class="cover-thumb ph">لا يوجد غلاف</div>`}
-      <input type="file" id="hcover" class="filein" accept="image/jpeg,image/png,image/webp"><label for="hcover" class="btn alt sm filebtn">اختر صورة…</label></div>
+      <input type="file" id="hcover" class="filein" accept="image/jpeg,image/png,image/webp"><label for="hcover" class="btn alt sm filebtn">اختر صورة…</label>
+      ${h.cover_urls?.[0] ? `<button type="button" class="ghost sm danger-btn" id="hcover-del">حذف الصورة</button>` : ""}</div>
       <span class="mut small-note">صورة أفقية واضحة (الأفضل 16:9)، بحجم أقل من 3 ميجابايت. تظهر أعلى صفحة المنشأة.</span></section>
     <section class="card"><h2>شعار المنشأة</h2>
       <div class="photorow">${h.logo_url ? `<img class="av sq" src="${esc(h.logo_url)}">` : `<div class="av sq">${esc((h.name_ar || "؟").charAt(0))}</div>`}
-      <input type="file" id="hlogo" class="filein" accept="image/jpeg,image/png,image/webp"><label for="hlogo" class="btn alt sm filebtn">اختر صورة…</label></div>
+      <input type="file" id="hlogo" class="filein" accept="image/jpeg,image/png,image/webp"><label for="hlogo" class="btn alt sm filebtn">اختر صورة…</label>
+      ${h.logo_url ? `<button type="button" class="ghost sm danger-btn" id="hlogo-del">حذف الصورة</button>` : ""}</div>
       <span class="mut small-note">صورة مربعة واضحة، بحجم أقل من 3 ميجابايت</span></section>
     <form id="hf" class="card" novalidate>
       <h2>بيانات المنشأة</h2>
@@ -1016,6 +1054,21 @@ export async function renderHospitalAdmin(ctx, profile) {
         e.target.disabled = false;
       }
     });
+    box.querySelector("#hlogo-del")?.addEventListener("click", async (e) => {
+      if (!confirm("حذف شعار المنشأة؟")) return;
+      e.currentTarget.disabled = true;
+      try {
+        const { error: ue } = await sb.from("hospitals").update({ logo_url: null }).eq("id", h.id);
+        if (ue) throw ue;
+        try { await sb.storage.from("hospital-media").remove([`${h.id}/logo.jpg`]); } catch {}
+        h.logo_url = null;
+        toast("تم حذف الشعار");
+        settings(box);
+      } catch (er) {
+        toast(errMsg(er), false);
+        e.currentTarget.disabled = false;
+      }
+    });
     box.querySelector("#hcover").addEventListener("change", async (e) => {
       const file = e.target.files[0];
       if (!file) return;
@@ -1030,6 +1083,21 @@ export async function renderHospitalAdmin(ctx, profile) {
       } catch (er) {
         toast(errMsg(er), false);
         e.target.disabled = false;
+      }
+    });
+    box.querySelector("#hcover-del")?.addEventListener("click", async (e) => {
+      if (!confirm("حذف صورة الغلاف؟")) return;
+      e.currentTarget.disabled = true;
+      try {
+        const { error: ue } = await sb.from("hospitals").update({ cover_urls: [] }).eq("id", h.id);
+        if (ue) throw ue;
+        try { await sb.storage.from("hospital-media").remove([`${h.id}/cover.jpg`]); } catch {}
+        h.cover_urls = [];
+        toast("تم حذف الغلاف");
+        settings(box);
+      } catch (er) {
+        toast(errMsg(er), false);
+        e.currentTarget.disabled = false;
       }
     });
 
@@ -1182,7 +1250,10 @@ export async function renderHospitalAdmin(ctx, profile) {
       <label>سند الدفع
         <input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>
         <small class="mut">صورة أو PDF، بحد أقصى ${RECEIPT_MAX_MB} ميجابايت.</small>
-        <small class="receipt-state" id="rstate">${savedReceipt ? "تم رفع السند مسبقاً ✅" : ""}</small></label>
+        <span class="receipt-row">
+          <small class="receipt-state" id="rstate">${savedReceipt ? "تم رفع السند مسبقاً ✅" : ""}</small>
+          <button type="button" class="ghost sm danger-btn" id="rdel" ${savedReceipt ? "" : "hidden"}>حذف السند</button>
+        </span></label>
       <label>ملاحظة للمالك (اختياري)
         <textarea name="note" rows="2" maxlength="400" placeholder="مثال: حُوّل المبلغ من حساب المنشأة يوم الأحد."></textarea></label>
 
@@ -1198,6 +1269,22 @@ export async function renderHospitalAdmin(ctx, profile) {
     </form>`;
     const rf = box.querySelector("#rf");
     const stateEl = box.querySelector("#rstate");
+    const rdelBtn = box.querySelector("#rdel");
+    rdelBtn.addEventListener("click", async () => {
+      if (!confirm("حذف صورة السند المرفوع؟")) return;
+      rdelBtn.disabled = true;
+      const oldPath = savedReceipt;
+      savedReceipt = "";
+      try { sessionStorage.removeItem(RECEIPT_KEY); } catch {}
+      rf.receipt.value = "";
+      stateEl.textContent = "";
+      rdelBtn.hidden = true;
+      rdelBtn.disabled = false;
+      if (oldPath) {
+        try { await sb.storage.from("payment-receipts").remove([oldPath]); } catch {}
+      }
+      toast("تم حذف السند");
+    });
     rf.receipt.addEventListener("change", async () => {
       const file = rf.receipt.files[0];
       if (!file) return;
@@ -1208,8 +1295,10 @@ export async function renderHospitalAdmin(ctx, profile) {
         savedReceipt = await uploadReceipt(file);
         try { sessionStorage.setItem(RECEIPT_KEY, savedReceipt); } catch {}
         stateEl.textContent = "تم رفع السند ✅";
+        rdelBtn.hidden = false;
       } catch (e) {
         savedReceipt = "";
+        rdelBtn.hidden = true;
         stateEl.textContent = "تعذر رفع السند: " + errMsg(e);
       }
     });
