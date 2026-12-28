@@ -17,6 +17,20 @@ const IC_CHECK = IC('<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L1
 const IC_WARN = IC('<path d="M12 4.5l8 14H4z"/><path d="M12 10v4"/><path d="M12 16.6h.01"/>');
 const PATIENT_FK = "profiles!appointments_patient_id_fkey(full_name)";
 const LIVE = { on_duty: "مناوب الآن", off_duty: "خارج الدوام", unavailable: "غير متاح" };
+const SHIFT = { morning: "صباحية", evening: "مسائية", night: "ليلية", custom: "مخصصة" };
+const dayLbl = (dt, today) => {
+  if (dt === today) return "اليوم";
+  const [y, m, d] = String(dt || "").split("-").map(Number);
+  const [ty, tm, td] = String(today || "").split("-").map(Number);
+  const diff = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86400000);
+  if (diff === 1) return "غداً";
+  try {
+    const wk = new Intl.DateTimeFormat("ar", { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
+    return `${wk} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
+  } catch {
+    return dt;
+  }
+};
 
 function errMsg(e) {
   const m = String(e?.message || e || "");
@@ -29,6 +43,10 @@ function errMsg(e) {
     ["DOCTOR_BUSY", "الطبيب لديه مريض قيد الكشف، أنهِ كشفه أولاً."],
     ["NOTE_REQUIRED", "اكتب السبب."],
     ["TOKEN_OR_NUMBER_REQUIRED", "أدخل رقم الحجز."],
+    ["SHIFT_NOT_FOUND", "النوبة غير موجودة لهذا الطبيب."],
+    ["SHIFT_UNAVAILABLE", "هذه النوبة غير متاحة للحجز."],
+    ["SHIFT_FULL", "اكتمل عدد حجوزات هذه النوبة."],
+    ["INVALID_INPUT", "تحقق من اسم المريض ورقم الجوال."],
   ];
   for (const [k, v] of map) if (m.includes(k)) return v;
   if (m.includes("Failed to fetch")) return "تعذر الاتصال. تحقق من الإنترنت.";
@@ -254,7 +272,8 @@ export function mountReception(ctx, box, h) {
           <label>اسم المريض الكامل<input name="name" autocomplete="name" required></label>
           <label>رقم الجوال<input name="phone" dir="ltr" inputmode="tel" autocomplete="tel" required></label>
           <label>الطبيب<select name="doc" id="wdoc" required></select></label>
-          <label>النوبة اليوم<select name="shift" id="wshift" required></select></label>
+          <label>النوبة (اليوم والقادمة)<select name="shift" id="wshift" required></select></label>
+          <p class="mut" id="wshift-note" hidden></p>
           <label>الوقت<input name="time" id="wtime" type="time"></label>
           <div class="row2">
             <button class="btn" type="submit">حجز فقط</button>
@@ -368,22 +387,46 @@ export function mountReception(ctx, box, h) {
     const wf = rc.querySelector("#wf");
     const wdoc = rc.querySelector("#wdoc");
     const wshift = rc.querySelector("#wshift");
+    const wshiftNote = rc.querySelector("#wshift-note");
     const wtime = rc.querySelector("#wtime");
+    const wcheckinBtn = rc.querySelector("#wcheckin");
     const wres = rc.querySelector("#wres");
+    let walkinToday = "";
+    const syncWalkinShift = () => {
+      const opt = wshift.selectedOptions?.[0];
+      const dt = opt?.dataset.date || "";
+      const st = opt?.dataset.start || "";
+      if (st) wtime.value = st;
+      const isFuture = !!dt && !!walkinToday && dt !== walkinToday;
+      wcheckinBtn.disabled = isFuture;
+      if (wshiftNote) {
+        wshiftNote.hidden = !isFuture;
+        wshiftNote.textContent = isFuture ? `نوبة قادمة (${dt}): الحجز متاح الآن، وتسجيل الحضور يكون يوم الموعد.` : "";
+      }
+    };
     const loadShifts = async () => {
       wshift.innerHTML = `<option value="">جارٍ التحميل…</option>`;
+      wcheckinBtn.disabled = false;
+      if (wshiftNote) wshiftNote.hidden = true;
       if (!wdoc.value) return;
       const { today } = await now();
-      const { data: sh } = await sb.from("doctor_shifts")
-        .select("id,shift_type,start_time,end_time,booked_count,max_patients,is_closed,is_absent")
-        .eq("hospital_id", h.id).eq("doctor_id", wdoc.value).eq("shift_date", today)
-        .order("start_time");
+      walkinToday = today;
+      const { data: sh, error: shErr } = await sb.from("doctor_shifts")
+        .select("id,shift_date,shift_type,start_time,end_time,booked_count,max_patients,is_closed,is_absent")
+        .eq("hospital_id", h.id).eq("doctor_id", wdoc.value).gte("shift_date", today)
+        .order("shift_date").order("start_time").limit(60);
+      if (shErr) {
+        wshift.innerHTML = `<option value="">تعذر تحميل النوبات</option>`;
+        return;
+      }
       const open = (sh || []).filter((x) => !x.is_closed && !x.is_absent && x.booked_count < x.max_patients);
       wshift.innerHTML = open.length
-        ? open.map((x) => `<option value="${esc(x.id)}">${SHIFT[x.shift_type] || ""} ${hhmm(x.start_time)}-${hhmm(x.end_time)} · ${x.booked_count}/${x.max_patients}</option>`).join("")
-        : `<option value="">لا توجد نوبات متاحة اليوم</option>`;
-      if (open[0]) wtime.value = hhmm(open[0].start_time);
+        ? open.map((x) => `<option value="${esc(x.id)}" data-date="${esc(x.shift_date)}" data-start="${esc(hhmm(x.start_time))}">${esc(dayLbl(x.shift_date, today))} — ${esc(SHIFT[x.shift_type] || "")} ${hhmm(x.start_time)}-${hhmm(x.end_time)} · ${x.booked_count}/${x.max_patients}</option>`).join("")
+        : `<option value="">لا توجد نوبات متاحة حالياً</option>`;
+      if (open[0]) syncWalkinShift();
+      else wtime.value = "";
     };
+    wshift.addEventListener("change", syncWalkinShift);
     (async () => {
       const { data: docs } = await sb.from("doctors").select("id,full_name")
         .eq("hospital_id", h.id).eq("is_active", true).order("full_name");
@@ -398,7 +441,11 @@ export function mountReception(ctx, box, h) {
       const phone = String(wf.elements.phone.value || "").trim();
       if (name.length < 2 || !phone) return toast("أدخل اسم المريض ورقم الجوال.", false);
       if (!wdoc.value || !wshift.value) return toast("اختر الطبيب والنوبة.", false);
-      const btn = alsoCheckin ? rc.querySelector("#wcheckin") : wf.querySelector("[type=submit]");
+      const selDate = wshift.selectedOptions?.[0]?.dataset.date || "";
+      if (alsoCheckin && selDate && walkinToday && selDate !== walkinToday) {
+        return toast("تسجيل الحضور الفوري متاح لنوبات اليوم فقط. اضغط «حجز فقط».", false);
+      }
+      const btn = alsoCheckin ? wcheckinBtn : wf.querySelector("[type=submit]");
       btn.disabled = true;
       try {
         const { data, error } = await sb.rpc("create_walkin_booking", {
@@ -407,7 +454,8 @@ export function mountReception(ctx, box, h) {
         });
         if (error) throw error;
         let msg = `<div class="card goodc"><h2>تم الحجز</h2>
-          <p>رقم الحجز: <b dir="ltr">${esc(data.booking_number)}</b></p>`;
+          <p>رقم الحجز: <b dir="ltr">${esc(data.booking_number)}</b></p>
+          ${selDate ? `<p class="mut">التاريخ: ${esc(dayLbl(selDate, walkinToday))}${selDate !== walkinToday ? ` (${esc(selDate)})` : ""}</p>` : ""}`;
         msg += data.linked_patient
           ? `<p class="mut">رقم الجوال مرتبط بحساب مريض موجود، سيظهر الحجز في حسابه.</p>`
           : `<p class="mut">سيظهر الحجز تلقائياً عندما ينشئ المريض حساباً بنفس رقم الجوال.</p>`;
@@ -424,10 +472,11 @@ export function mountReception(ctx, box, h) {
         wres.innerHTML = `<div class="card badc"><p>${esc(errMsg(e))}</p></div>`;
       } finally {
         btn.disabled = false;
+        syncWalkinShift();
       }
     };
     wf.addEventListener("submit", (e) => { e.preventDefault(); submitWalkin(false); });
-    rc.querySelector("#wcheckin").addEventListener("click", () => submitWalkin(true));
+    wcheckinBtn.addEventListener("click", () => submitWalkin(true));
 
     const mf = rc.querySelector("#mf");
     mf.addEventListener("submit", async (e) => {
